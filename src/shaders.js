@@ -105,7 +105,7 @@ in vec2 vUV;
 out vec4 color;
 uniform sampler2D uDome;
 uniform float uRough;
-uniform float uDiffuse;
+uniform float uDiffuse, uFiner; // uFiner: how many times smaller than usual the source is, in halvings
 ${SKY}
 vec2 pair(uint i, uint n) { uint b = i; b = (b << 16u) | (b >> 16u); b = ((b & 0x55555555u) << 1u) | ((b & 0xAAAAAAAAu) >> 1u);
   b = ((b & 0x33333333u) << 2u) | ((b & 0xCCCCCCCCu) >> 2u); b = ((b & 0x0F0F0F0Fu) << 4u) | ((b & 0xF0F0F0F0u) >> 4u); b = ((b & 0x00FF00FFu) << 8u) | ((b & 0xFF00FF00u) >> 8u);
@@ -131,7 +131,7 @@ void main() {
     }
     if (w <= 0.0) continue;
     vec3 d = t * l.x + b * l.y + n * l.z;
-    sum += min(textureLod(uDome, domeUV(d), uDiffuse > 0.5 ? 4.0 : 1.0 + uRough * 4.0).rgb, vec3(400.0)) * w;
+    sum += min(textureLod(uDome, domeUV(d), max(0.0, (uDiffuse > 0.5 ? 4.0 : 1.0 + uRough * 4.0) - uFiner)).rgb, vec3(400.0)) * w;
     all += w;
   }
   color = vec4(sum / max(all, 1e-4), 1.0);
@@ -519,6 +519,9 @@ float ggx(float nh, float a) { float a2 = a * a, d = nh * nh * (a2 - 1.0) + 1.0;
 float smithV(float nv, float nl, float a) { float a2 = a * a; return 0.5 / max(1e-5, nl * sqrt(nv * nv * (1.0 - a2) + a2) + nv * sqrt(nl * nl * (1.0 - a2) + a2)); }
 vec3 fresnel(vec3 f0, float c) { float x = 1.0 - c, x2 = x * x; return f0 + (clamp(50.0 * dot(f0, vec3(0.333)), 0.0, 1.0) - f0) * x2 * x2 * x; }
 vec2 envShare(float rough, float nv) { vec4 r = rough * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04); float a = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y; return vec2(-1.04, 1.04) * a + r.zw; }
+/** Light from the whole sky on a surface facing n. The other half of that picture holds the glow of the air. */
+vec3 skyOn(vec3 n) { vec2 uv = domeUV(n); return textureLod(uDiffuseSky, vec2(uv.x, 0.5 + 0.5 * clamp(uv.y, 0.016, 0.984)), 0.0).rgb; }
+vec3 airGlow(vec3 d) { vec2 uv = domeUV(d); return textureLod(uDiffuseSky, vec2(uv.x, 0.5 * clamp(uv.y, 0.016, 0.984)), 0.0).rgb; }
 vec3 envAt(vec3 d, float rough) { return textureLod(uEnv, domeUV(d), rough * uEnvLevels).rgb; }
 
 vec2 disk(int i, int n, float turn) { float r = sqrt((float(i) + 0.5) / float(n)), a = float(i) * 2.399963 + turn; return r * vec2(cos(a), sin(a)); }
@@ -685,7 +688,7 @@ vec3 shine(Surface s, vec3 p, vec3 v, float softness, float sheen, float thin, f
     addLight(o, n, v, l, uLampColor[i].rgb * fall, max(a, 0.004), nv, f0);
   }
   // The sky and the ground around, shaded by what is close by.
-  vec3 all_ = textureLod(uDiffuseSky, domeUV(n), 0.0).rgb;
+  vec3 all_ = skyOn(n);
   vec3 r = reflect(-v, n);
   vec3 bounce = 1.0 / (1.0 - body * (1.0 - shade) * 0.8); // pale corners pass light on
   o.soft += all_ * shade * bounce * sky;
@@ -712,7 +715,7 @@ vec3 airBetween(vec3 color, vec3 p, vec3 eye, float jitter) {
   float haze = uAir.x * exp(-max(0.0, eye.y) * k) * far * thick + uAir.z * far;
   vec3 clear = exp(-haze - far * vec3(5.8e-6, 13.6e-6, 33.1e-6) * 1.2);
   vec3 level = normalize(vec3(dir.x, max(dir.y, 0.03), dir.z));
-  vec3 glow = textureLod(uEnv, domeUV(level), 0.35 * uEnvLevels).rgb;
+  vec3 glow = airGlow(level);
   float c = dot(dir, uSunDir);
   float ph = 0.0796 * (1.0 - 0.36) / pow(1.36 - 1.2 * c, 1.5);
   float lit = 1.0;
@@ -763,6 +766,42 @@ void main() {
   float jitter = dither(gl_FragCoord.xy, uFrame);
   vec3 c = shine(s, vWorld, normalize(uEye - vWorld), 0.0, 0.0, 0.0, jitter);
   color = vec4(min(airBetween(c, vWorld, uEye, jitter), vec3(6e4)), 1.0);
+}`;
+/** What shiny things near the camera reflect: the sky with the hills in front of it. */
+const SURROUND = `${HEAD}${PI}${SKY}${LAND_LOOKUP}
+in vec2 vUV;
+out vec4 color;
+uniform sampler2D uDome;
+uniform highp sampler2DArray uLandB;
+uniform vec3 uEye, uSunDir, uSunColor;
+uniform vec3 uGroundColor[5];
+uniform vec4 uAlps;
+uniform float uHaze;
+void main() {
+  vec3 d = domeDir(vUV);
+  vec3 sky = textureLod(uDome, vUV, 1.0).rgb;
+  color = vec4(sky, 1.0);
+  if (d.y > 0.92) return;
+  float t = 0.25, last = 0.0; bool hit = false; vec4 c = vec4(0.0);
+  for (int i = 0; i < 52; i++) {
+    vec3 p = uEye + d * t;
+    c = landC(ringFor(p.xz, uEye.xz), p.xz);
+    if (p.y < c.x + c.y) { hit = true; break; }
+    last = t; t = t * 1.17 + 0.12;
+    if (t > 14000.0) break;
+  }
+  if (!hit) return;
+  for (int i = 0; i < 4; i++) { float m = (last + t) * 0.5; vec3 p = uEye + d * m; vec4 q = landC(ringFor(p.xz, uEye.xz), p.xz); if (p.y < q.x + q.y) { t = m; c = q; } else last = m; }
+  vec3 p = uEye + d * t;
+  int k = ringFor(p.xz, uEye.xz);
+  vec4 b = textureLod(uLandB, vec3(p.xz * uRing[k].x + uRing[k].yz, float(k)), 0.0);
+  vec3 n = normalize(vec3(-b.x, 1.0, -b.y));
+  vec3 base = mix(uGroundColor[0], uGroundColor[1], smoothstep(0.85, 0.7, n.y) * step(0.001, uGroundColor[1].r));
+  base = mix(base, uGroundColor[2], smoothstep(-60.0, 130.0, p.y - uAlps.x + b.w * 240.0) * smoothstep(0.56, 0.72, n.y) * step(0.001, uGroundColor[2].r));
+  if (uAlps.y > 0.0) base = mix(uGroundColor[3] * 1.4, base, smoothstep(-0.2, 0.4, abs(b.z) - uAlps.y));
+  float sun = max(0.0, dot(n, uSunDir)) * smoothstep(0.2, -0.2, c.z / uRing[k].w);
+  vec3 lit = base * (uSunColor * sun / PI + textureLod(uDome, vec2(0.5, 0.9), 6.0).rgb * c.w);
+  color = vec4(mix(textureLod(uDome, vec2(vUV.x, 0.52), 5.0).rgb, lit, exp(-t * uHaze)), 1.0);
 }`;
 const LAND_PREPASS = `${HEAD}${PI}${HASH}${LAND_LOOKUP}${LAND_SURFACE}
 layout(location = 0) out vec4 oNormal;
@@ -1119,7 +1158,7 @@ void main() {
   }
   if (uPane > 0.5) { path = 1.0; behind = textureLod(uBehind, gl_FragCoord.xy / uScreen, s.rough * 5.0).rgb; }
   behind *= pow(uClearTint, vec3(path));
-  vec3 cloudy = s.color * (textureLod(uDiffuseSky, domeUV(n), 0.0).rgb + uSunColor * 0.25 * max(0.0, dot(n, uSunDir)) / PI);
+  vec3 cloudy = s.color * (skyOn(n) + uSunColor * 0.25 * max(0.0, dot(n, uSunDir)) / PI);
   vec3 through = mix(cloudy, behind, uClear.y);
   vec3 c = through * (1.0 - F) + seen * F + o.shiny;
   color = vec4(min(airBetween(c, vWorld, uEye, jitter), vec3(6e4)), 1.0);
@@ -1185,7 +1224,7 @@ void main() {
   vec3 lost_ = vec3(0.45, 0.075, 0.045) + 0.03; // what water takes from each metre of light
   float turn = jitter * 6.2831853;
   float sun = sunlight(vWorld, vec3(0, 1, 0), turn);
-  vec3 lightIn = textureLod(uDiffuseSky, domeUV(vec3(0, 1, 0)), 0.0).rgb + uSunColor * sun * max(0.0, uSunDir.y) / PI;
+  vec3 lightIn = skyOn(vec3(0, 1, 0)) + uSunColor * sun * max(0.0, uSunDir.y) / PI;
   // Sunlight focused by the waves dances on the bottom.
   float ca = 0.0;
   if (deep < 6.0) { vec2 cp = floor_.xz / 1.7; vec2 d1 = texture(uDetailTex, vec3(cp + uWaveTime * 0.05, uRippleLayer)).xy - 0.5, d2 = texture(uDetailTex, vec3(cp.yx * 1.3 - uWaveTime * 0.04, uRippleLayer)).xy - 0.5; ca = pow(clamp(1.0 - abs(d1.x + d2.y) * 7.0, 0.0, 1.0), 3.0) * smoothstep(0.0, 0.6, deep) * exp(-deep * 0.4); }
@@ -1238,7 +1277,7 @@ void main() {
   if (vLook.x < 0.5) { // smoke and dust
     a = smoothstep(1.0, 0.1, r + (n - 0.5) * 0.9) * vHue.a * smoothstep(0.0, 0.12, age) * (1.0 - age);
     float around = 0.5 + 0.5 * dot(normalize(vec3(vUV, 0.7)), normalize(vec3(dot(uSunDir, vec3(uView[0].x, uView[1].x, uView[2].x)), uSunDir.y, 0.4)));
-    vec3 light = textureLod(uDiffuseSky, domeUV(vec3(0, 1, 0)), 0.0).rgb + uSunColor * around * 0.32 / PI * 2.0 * sunlight(vWorld, uSunDir, 0.0);
+    vec3 light = skyOn(vec3(0, 1, 0)) + uSunColor * around * 0.32 / PI * 2.0 * sunlight(vWorld, uSunDir, 0.0);
     for (int i = 0; i < uLamps; i++) { vec3 d = uLampAt[i].xyz - vWorld; light += uLampColor[i].rgb / max(dot(d, d), 0.05) / 4.0 / PI; }
     c = vHue.rgb * light;
   } else if (vLook.x < 1.5) { // flame
@@ -1388,7 +1427,7 @@ export const PROGRAMS = {
   shadow: [SHADOW_VERTEX, NOTHING],
   prepass: [solidVertex(false), PREPASS], forward: [solidVertex(false), FORWARD], glass: [solidVertex(false), GLASS],
   grassPrepass: [solidVertex(true), PREPASS], grass: [solidVertex(true), FORWARD],
-  landPrepass: [LAND_VERTEX, LAND_PREPASS], land: [LAND_VERTEX, LAND_FORWARD],
+  surround: [FULL, SURROUND], landPrepass: [LAND_VERTEX, LAND_PREPASS], land: [LAND_VERTEX, LAND_FORWARD],
   plantPrepass: [PLANT_VERTEX, standingPrepass(PLANT_SURFACE)], plant: [PLANT_VERTEX, standingForward(PLANT_SURFACE)], plantShadow: [PLANT_VERTEX, PLANT_SHADOW],
   farPrepass: [FAR_VERTEX, standingPrepass(FAR_SURFACE)], far: [FAR_VERTEX, standingForward(FAR_SURFACE)], farShadow: [FAR_VERTEX, FAR_SHADOW], plantPaint: [PAINT_VERTEX, PAINT],
   water: [WATER_VERTEX, WATER], puffs: [PUFF_VERTEX, PUFFS],

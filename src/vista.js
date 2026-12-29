@@ -24,9 +24,10 @@ export const LAND_LIGHT = `
 /** How much of the sun and of the sky hills leave at a place. */
 vec2 behindHills(vec3 p, vec3 eye) {
   if (uRings.w < 0.5) return vec2(1.0);
-  vec4 c = landC(ringFor(p.xz, eye.xz), p.xz);
+  int k = ringFor(p.xz, eye.xz);
+  vec4 c = landC(k, p.xz);
   float under = c.x + c.y + c.z - p.y;
-  return vec2(smoothstep(0.35, -0.35, under / (1.0 + 0.02 * distance(p, eye))), c.w);
+  return vec2(smoothstep(0.2, -0.2, under / uRing[k].w), c.w);
 }
 /** The share of a line of sight that is in the sun. */
 float sunnyAir(vec3 eye, vec3 dir, float far, float jitter) {

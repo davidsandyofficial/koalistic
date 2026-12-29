@@ -586,7 +586,7 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
     gl.framebufferTexture2D(G.FRAMEBUFFER, G.COLOR_ATTACHMENT0, G.TEXTURE_2D, env, i);
     return f;
   });
-  const soft = texture(64, 32, G.RGBA16F, { wrap: G.REPEAT });
+  const soft = texture(64, 64, G.RGBA16F, { wrap: G.REPEAT }); // sky light above, glow of the air below
   const softTo = target([soft]);
 
   function updateSky(scene) {
@@ -622,19 +622,51 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
     triangle();
     holding(dome.t);
     gl.generateMipmap(G.TEXTURE_2D);
-    for (let i = 0; i <= ENV_LEVELS; i++) {
-      use('prefilter');
-      onto(envTo[i], 256 >> i, 128 >> i);
-      bind('uDome', dome.t);
-      set('uRough', i / ENV_LEVELS);
-      set('uDiffuse', 0);
-      triangle();
-    }
+    for (let i = 0; i <= ENV_LEVELS; i++) blurInto(envTo[i], [0, 0, 256 >> i, 128 >> i], dome.t, { rough: i / ENV_LEVELS });
+    blurInto(softTo, [0, 32, 64, 32], dome.t, { diffuse: 1 });
+    blurInto(softTo, [0, 0, 64, 32], dome.t, { rough: 0.35 });
+    turn = 0;
+  }
+  function blurInto(to, box, from, { rough = 0, diffuse = 0, finer = 0 }) {
     use('prefilter');
-    onto(softTo, 64, 32);
-    bind('uDome', dome.t);
-    set('uDiffuse', 1);
+    gl.bindFramebuffer(G.FRAMEBUFFER, to);
+    gl.viewport(...box);
+    bind('uDome', from);
+    set('uRough', rough);
+    set('uDiffuse', diffuse);
+    set('uFiner', finer);
     triangle();
+  }
+  let around = null; // the sky with the hills in front, for reflections
+  let turn = 0;
+  /** Keeps reflections up to date with the hills, a little in every frame. */
+  function reflectHills(eye, scene) {
+    if (!around) {
+      const [w, h] = level.tier ? [512, 256] : [256, 128];
+      const t = texture(w, h, G.RGBA16F, { levels: 7, wrap: G.REPEAT });
+      around = { t, to: target([t]), w, h, finer: Math.log2(dome.w / w) };
+    }
+    gl.disable(G.DEPTH_TEST);
+    gl.disable(G.CULL_FACE);
+    gl.disable(G.BLEND);
+    const step = (n) => {
+      if (n === 0) {
+        use('surround');
+        onto(around.to, around.w, around.h);
+        bind('uDome', dome.t);
+        landUniforms(scene);
+        set('uEye', eye);
+        set('uSunDir', sky.light.direction);
+        set('uSunColor', sky.light.color);
+        set('uHaze', 0.00003 * scene.haze + 0.00002);
+        triangle();
+        holding(around.t);
+        gl.generateMipmap(G.TEXTURE_2D);
+      } else blurInto(envTo[n - 1], [0, 0, 256 >> (n - 1), 128 >> (n - 1)], around.t, { rough: (n - 1) / ENV_LEVELS, finer: around.finer });
+    };
+    if (turn === 0) for (let n = 0; n <= ENV_LEVELS + 1; n++) step(n);
+    else step(turn % (ENV_LEVELS + 2));
+    turn += 1;
   }
   const skyUniforms = () => {
     bind('uSkyTable', skyTable);
@@ -802,6 +834,7 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
       vista.update(eye, light.direction);
       vista.select(eye, sidesOf(steady));
       if (scene.scatter.length && !grove) grove = createScatter(gl, kit, landBody.shape, { tier: level.tier, linear });
+      reflectHills(eye, scene);
       grove?.update(scene.scatter, eye, vista.base, sidesOf(steady), landBody.extra.snowline, vista.shareSurveys);
     }
 
