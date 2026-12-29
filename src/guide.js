@@ -242,6 +242,7 @@ The game is played exactly as scripted, and every picture gets the time it needs
 
 - \`--size 1920x1080\` is wide, \`1080x1920\` is tall for phones. \`--at 4\` starts the film 4 s into the script. \`--fps\` is 24, 25, 30, 50 or 60. \`--title "Name"\` changes the words over the first seconds, and \`--title ""\` leaves them out.
 - It needs Chrome, Edge or Chromium on the computer. Without one it prints an address to open in any new browser, which makes the same film. KOALISTIC_BROWSER names a browser outright.
+- On Linux, Chrome writes the sound as Opus, which some phones and sites don't take. \`ffmpeg -i trailer.mp4 -c:v copy -c:a aac out.mp4\` changes only the sound. Chrome and Edge on Windows and Mac write AAC, which plays everywhere.
 - Players can do it too: Pause, then "Make a film", turns their last seconds of play into a film to save or share, on a phone as well.
 - For a trailer, script the best ten seconds rather than the first ten. Give the game a camera state that a hidden button switches, so that the film can cut between views.`;
 
