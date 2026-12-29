@@ -62,7 +62,7 @@ export function buildPage(program, { folder, relay, description }) {
   return `<!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
+<meta charset="utf-8"><link rel="icon" href="data:,">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>${title}</title>
 <meta name="description" content="${escaped(description ?? `${program.name}, a game made with Koalistic.`)}">

@@ -6,7 +6,7 @@ import { createSurface } from './canvas.js';
 import { createMatch } from './net.js';
 import { createRenderer, qualityNames } from './render.js';
 import { createSim, explain } from './runtime.js';
-import { cameraOf } from './scene.js';
+import { cameraOf, missingMoves } from './scene.js';
 import { materialFinder } from './world.js';
 
 const STYLE = `
@@ -377,6 +377,7 @@ export function playGame(home, program, { models, loadFile, connect, seed, quali
     owed = 0;
     letGo();
     if (solid && !renderer) openRenderer(pickQuality());
+    if (solid) for (const note of missingMoves(sim.scene(me), models)) console.warn(`Koalistic: ${note}`);
   }
   const fresh = () => createSim(program, { seed: seed ?? (Date.now() % 1e9), kept: memory.read(`${store}/kept`), models });
   function restart() {

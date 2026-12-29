@@ -56,6 +56,19 @@ export function readScene(program, state, held, before, me = 0) {
   return scene;
 }
 
+/** Movements the game asks for that its models don't have, as sentences that name the ones they do have. */
+export function missingMoves(scene, models) {
+  const notes = new Set();
+  for (const p of scene.poses) {
+    const { file } = scene.bodies.find((b) => b.id === p.body)?.shape ?? {};
+    const found = file && models?.get(file);
+    if (!found || Object.hasOwn(found.clips, p.clip)) continue;
+    const names = Object.keys(found.clips);
+    notes.add(`${file} has no movement called "${p.clip}". ${names.length ? `It has ${names.map((n) => `"${n}"`).join(', ')}` : 'It has none at all'}`);
+  }
+  return [...notes];
+}
+
 /** Where a camera should stand for a scene, before any smoothing by the player. */
 export function cameraOf(scene, orbit = { turn: 0.6, tilt: 0.35 }) {
   const c = scene.camera;

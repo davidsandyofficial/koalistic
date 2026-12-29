@@ -6,6 +6,8 @@ import { compile, explain, formatDiagnostic, replay } from '../src/index.js';
 
 const HELP = `Koalistic: a language and engine for 2D and 3D games, for people and AI agents.
 
+Usage: koalistic <command> <file.koala> [options]
+
 Make
   koalistic new <file.koala>              start a 3D game (--2d for a flat one)
   koalistic play <file.koala>             play it, on this computer or a phone nearby

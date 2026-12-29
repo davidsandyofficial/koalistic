@@ -8,6 +8,7 @@ import { readModel } from './glb.js';
 import { photograph } from './photo.js';
 import { createPicture } from './picture2d.js';
 import { encodePng } from './png.js';
+import { missingMoves } from './scene.js';
 import { RATE, describeSound, renderMusic, renderSound, strike, wav } from './synth.js';
 import { materialFinder } from './world.js';
 
@@ -136,7 +137,7 @@ export async function look(game, { inputs, at, width = 640, height = 360, sample
   const scene = sim.scene(player);
   const view = eye && target ? { eye, target } : undefined;
   const png = await photograph(scene, materialFinder(game.program), { width: w, height: h, samples: Math.min(512, Math.max(1, samples)), view, models: game.models });
-  return { png, ...about, camera: scene.camera, tags: scene.tags.map((t) => t.text), bodies: scene.bodies.length };
+  return { png, ...about, notes: missingMoves(scene, game.models), camera: scene.camera, tags: scene.tags.map((t) => t.text), bodies: scene.bodies.length };
 }
 
 /** A sound from the game as a WAV file, with a description for those who can't hear it. */

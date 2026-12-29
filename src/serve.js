@@ -12,7 +12,7 @@ import { addRooms } from './relay.js';
 const SRC = dirname(fileURLToPath(import.meta.url));
 
 const page = (name) => `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${name.replace(/[<&]/g, '')}</title>
+<html lang="en"><head><meta charset="utf-8"><link rel="icon" href="data:,"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${name.replace(/[<&]/g, '')}</title>
 <style>html, body { height: 100%; margin: 0; background: #0d1512; overflow: hidden; } #home { height: 100%; } #bad { position: fixed; inset: auto 0 0 0; max-height: 70%; overflow: auto; margin: 0; padding: 16px; background: #2b0f18; color: #ffd9e2; font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; z-index: 9; }</style></head>
 <body><div id="home"></div><pre id="bad" hidden></pre>
 <script type="module">
