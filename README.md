@@ -8,7 +8,7 @@
 
 ![A red classic car on an empty mountain road, with golden tussock, pines and snowy peaks](assets/pictures/hero.webp)
 
-That's [Tussock Pass](https://davidsandyofficial.github.io/koalistic/play.html?game=tussock-pass), an endless drive in about 250 lines of Koalistic, in the built-in photo mode. Here is a smaller game, and it's complete:
+That's [Tussock Pass](https://davidsandyofficial.github.io/koalistic/play.html?game=tussock-pass), an endless drive in about 300 lines of Koalistic, in the built-in photo mode. Here is a smaller game, and it's complete:
 
 ```
 game "First Steps" ship
