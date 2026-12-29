@@ -97,19 +97,24 @@ export function createScatter(gl, kit, shape, { tier, linear }) {
     return leaves;
   }
 
-  function kindFor(name) {
+  /** A kind of plant. Each colour of it has its own far-away pictures, but shares its meshes. */
+  function kindFor(name, color = null) {
     let k = kinds.get(name);
-    if (k) return k;
-    const plan = PLANTS[name];
-    const made = plan.variants.map((make) => make());
-    k = { plan, name, meshes: made.map((list) => list.map(upload)), size: made.map((list) => [list[0].wide, list[0].tall]) };
-    if (plan.far) paint(k);
-    kinds.set(name, k);
-    return k;
+    if (!k) {
+      const plan = PLANTS[name];
+      const made = plan.variants.map((make) => make());
+      k = { plan, name, meshes: made.map((list) => list.map(upload)), size: made.map((list) => [list[0].wide, list[0].tall]), dyed: new Map() };
+      kinds.set(name, k);
+    }
+    if (!k.plan.far) return k;
+    // A colour that keeps changing must not fill the memory with pictures.
+    const dye = color && (k.dyed.has(color) || k.dyed.size < 8) ? color : k.plan.color;
+    if (!k.dyed.has(dye)) k.dyed.set(dye, paint(k, dye));
+    return { ...k, pictures: k.dyed.get(dye) };
   }
 
   /** Paints a tree from all round, to stand in for it far away. */
-  function paint(k) {
+  function paint(k, color) {
     const [w, h] = tier ? [128, 192] : [64, 96];
     const [W, H] = [w * VIEWS, h * k.meshes.length];
     const pictures = [0, 1].map(() => kit.texture(W, H, G.RGBA8, { levels: 5 }));
@@ -128,13 +133,13 @@ export function createScatter(gl, kit, shape, { tier, linear }) {
     gl.depthFunc(G.LEQUAL);
     gl.viewport(0, 0, W, H);
     // Edges fade into the colour of the leaves, not into black.
-    const mean = linear(k.plan.color).map((v) => Math.sqrt(v * 0.75));
+    const mean = linear(color).map((v) => Math.sqrt(v * 0.75));
     gl.clearBufferfv(G.COLOR, 0, [...mean, 0]);
     gl.clearBufferfv(G.COLOR, 1, [0.5, 0.75, 0.75, 0.7]);
     gl.clearBufferfv(G.DEPTH, 0, [1]);
     kit.use('plantPaint');
     kit.bind('uLeaves', leafTexture());
-    kit.set('uPlant', linear(k.plan.color));
+    kit.set('uPlant', linear(color));
     kit.set('uPlantBark', linear(k.plan.bark));
     k.meshes.forEach(([mesh], row) => {
       const vao = gl.createVertexArray();
@@ -160,7 +165,7 @@ export function createScatter(gl, kit, shape, { tier, linear }) {
       kit.holding(t);
       gl.generateMipmap(G.TEXTURE_2D);
     }
-    k.pictures = pictures;
+    return pictures;
   }
 
   // --- where things stand ------------------------------------------------------------------------------
@@ -171,10 +176,10 @@ export function createScatter(gl, kit, shape, { tier, linear }) {
   let asked = null; // tiles whose answers are on their way back
 
   function spreadFor(s, i, snowline) {
-    const key = `${i}/${s.kind}/${s.spacing}/${s.where?.name ?? ''}`;
+    const key = `${i}/${s.kind}/${s.spacing}/${s.where?.name ?? ''}/${s.color ?? ''}`;
     let q = spreads.get(key);
     if (!q) {
-      const kind = kindFor(s.kind);
+      const kind = kindFor(s.kind, s.color);
       const gap = Math.max(s.kind === 'tussock' ? 0.5 : 0.8, s.spacing);
       const program = `${id}/${s.where?.name ?? 'all'}`;
       kit.define(program, [FULL, PLACE(shape, s.where?.name.replace(/^f\$/, '') ?? '')]);
@@ -434,7 +439,7 @@ export function createScatter(gl, kit, shape, { tier, linear }) {
       }
       for (const k of kinds.values()) {
         for (const list of k.meshes) for (const m of list) [gl.deleteBuffer(m.vertices), gl.deleteBuffer(m.ib)];
-        for (const t of k.pictures ?? []) gl.deleteTexture(t);
+        for (const t of [...k.dyed.values()].flat()) gl.deleteTexture(t);
       }
       if (leaves) gl.deleteTexture(leaves);
       gl.deleteTexture(sheet);

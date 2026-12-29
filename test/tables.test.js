@@ -55,12 +55,34 @@ test('mistakes in tables are explained', () => {
   assert.throws(() => createSim(program), /oops.*row 1|row 1.*oops/);
 });
 
+test('a row can be given a name for a moment, but not changed or kept', () => {
+  addTable('steps.csv', FILE);
+  const named = GAME.replace('top = Step[Step.size - 1].high', 'let last = Step[Step.size - 1]; for s_ in Slab { let step_ = Step[s_.index]; top = max(top, step_.high + last.x * 0) }');
+  const { program, diagnostics } = compile(named);
+  assert.deepEqual(diagnostics, []);
+  const sim = createSim(program);
+  sim.step({});
+  assert.equal(sim.read('top'), 0.4);
+  const first = (source) => compile(source).diagnostics[0].message;
+  assert.match(first(GAME.replace('top = Step[Step.size - 1].high', 'var last = Step[0]')), /row of Step/);
+  assert.match(first(GAME.replace('level = 0;', 'level = 0; one = Step[0];')), /row of Step/);
+  assert.match(first(GAME.replace('top = Step[Step.size - 1].high', 'let last = Step[0]; last.high = 2 m')), /change|table/);
+});
+
 test('an index past the end takes the last row, on every computer alike', () => {
   addTable('steps.csv', FILE);
   const { program } = compile(GAME.replace('top = Step[Step.size - 1].high', 'top = Step[99 + level].high + Step[-(3)].high'));
   const sim = createSim(program);
   sim.step({});
   assert.ok(Math.abs(sim.read('top') - 0.6) < 1e-12);
+});
+
+test('lines that begin with # are notes, unless it is a colour', () => {
+  addTable('steps.csv', '# made by hand\npaint,x\n#aa3311,1\n#\n# another note\n#00ff00,2\n');
+  const { program } = compile('game "Paint" sketch\ntable Step = "steps.csv" { x: m; paint: color }\nstate { n = 0; c = "#000000" }\ntick { n = Step.size; c = Step[1].paint }');
+  const sim = createSim(program);
+  sim.step({});
+  assert.deepEqual([sim.read('n'), sim.read('c')], [2, '#00ff00']);
 });
 
 test('files are found next to the game, and go into a one-page build', () => {

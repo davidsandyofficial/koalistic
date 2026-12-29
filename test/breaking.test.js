@@ -365,3 +365,23 @@ tick { ${line} }`).diagnostics.map((d) => d.code);
   assert.ok(codes('Box.pieces = 3').length > 0, 'pieces can not change later');
   assert.ok(codes('', 'pieces = 3 kg').length > 0);
 });
+
+test('splinters never fly off faster than what hit them could throw them, even without air', () => {
+  // A long splinter that spins fast used to gain speed out of nothing.
+  for (const [across, fast] of [[0, 26], [0.2, 34]]) {
+    const { program } = compile(`game "Splinters" sketch
+rate 60 Hz
+world { air = 0 kg/m^3 }
+material Bubble { like = glass; friction = 0; bounce = 0.04; stiffness = 1 MPa; rolling = 0 }
+body Slope { shape = box(3.2 m, 1.2 m, 30 m); material = walnut; position = vec3(0 m, -0.6 m, 0 m); facing = pitch(-0.22 rad); fixed = true }
+body Pane { shape = box(3 m, 2 m, 6 mm); material = oak; position = vec3(0 m, 1.02 m, 0 m); facing = pitch(-0.22 rad); pieces = 36; fixed = true }
+body Ball { shape = sphere(0.9 m); material = Bubble; mass = 900 kg; position = vec3(${across} m, 1.65 m, 3 m); velocity = vec3(0 m/s, -(6 m/s), -(${fast} m/s)) }`);
+    const sim = createSim(program);
+    let top = 0;
+    for (let i = 0; i < 50 && top < 1e4; i++) {
+      sim.step({});
+      for (const o of sim.state.world.bodies) if (o.$active) top = Math.max(top, Math.hypot(...o.$velocity));
+    }
+    assert.ok(sim.read('Pane.position') && top < fast * 4, `a piece reached ${Math.round(top)} m/s`);
+  }
+});

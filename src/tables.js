@@ -18,7 +18,7 @@ export function tableOf(file, columns) {
   if (found?.columns === columns) return found.rows;
   const text = texts.get(file);
   if (text === undefined) throw new Error(`the table "${file}" has not been loaded`);
-  const [head, ...body] = text.trim().split(/\r?\n/).filter((r) => r.trim() && !r.startsWith('#')).map((r) => r.split(/[,;\t]/).map((c) => c.trim()));
+  const [head, ...body] = text.trim().split(/\r?\n/).filter((r) => r.trim() && !/^#(?![0-9a-fA-F]{6}\b)/.test(r)).map((r) => r.split(/[,;\t]/).map((c) => c.trim()));
   const places = Object.keys(columns).map((name) => {
     const i = head.indexOf(name);
     if (i < 0) throw new Error(`${file} has no column called ${name}. It has ${head.join(', ')}`);

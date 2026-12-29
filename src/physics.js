@@ -25,6 +25,8 @@ const CONTACT_DAMPING = 10;
 const JOINT_HERTZ = 60;
 const JOINT_DAMPING = 2;
 const FASTEST_PUSH = 3; // m/s, how fast overlapping things are moved apart
+const TURN_MOST = 3; // radians in one tick, for things that touch
+const SPEED_MOST = 5000; // m/s, faster than any bullet; past it a tick jumps over whole hills
 const BOUNCE_FROM = 0.25; // m/s, gentler touches don't bounce
 const MANY = 350; // contacts
 const CRUMBLED = 0.97;
@@ -597,6 +599,7 @@ export function createPhysics(defs, links = [], models = new Map()) {
     if (live.length > MANY && substeps >= 8) [substeps, h] = [substeps / 2, h * 2];
     for (const c of live) for (const i of [c.a, c.b]) free[i] = 0;
     currentH = h;
+    fastestTurn = TURN_MOST / dt;
     prepareJoints(state);
     const contactSoft = soft(min(CONTACT_HERTZ, 0.25 / h), CONTACT_DAMPING, h);
     const hard = soft(min(CONTACT_HERTZ, 0.25 / h) * 2, CONTACT_DAMPING, h);
@@ -957,6 +960,8 @@ export function createPhysics(defs, links = [], models = new Map()) {
         if (wl[v] !== 0 || wl[v + 1] !== 0 || wl[v + 2] !== 0) turnBy(i, h * wl[v], h * wl[v + 1], h * wl[v + 2]);
         continue;
       }
+      const rush = sqrt(sq(vl[v]) + sq(vl[v + 1]) + sq(vl[v + 2])) / SPEED_MOST;
+      if (rush > 1) for (let a = 0; a < 3; a++) vl[v + a] /= rush;
       // With nothing touching it, a body follows its exact curve, not a staircase.
       const back = free[i] ? 0.5 * h : 0;
       for (let a = 0; a < 3; a++) {
@@ -972,6 +977,10 @@ export function createPhysics(defs, links = [], models = new Map()) {
         turnBy(i, h * wl[v], h * wl[v + 1], h * wl[v + 2]);
         continue;
       }
+      // Contacts are found once a tick, so a thing that touches another can't be followed round more than about
+      // half a turn in that time. In the air it is a fifth of a turn for each substep.
+      const quick = sqrt(sq(wl[v]) + sq(wl[v + 1]) + sq(wl[v + 2])) / (free[i] ? 1.3 / h : fastestTurn);
+      if (quick > 1) for (let a = 0; a < 3; a++) wl[v + a] /= quick;
       // Keep angular momentum fixed while the body turns, which gives real wobble and tumbling.
       const w = [wl[v], wl[v + 1], wl[v + 2]];
       const m = i * 9;
@@ -986,7 +995,12 @@ export function createPhysics(defs, links = [], models = new Map()) {
       qt.set(q, i * 4);
       turnBy(i, h * half[0], h * half[1], h * half[2]);
       matrix(qt[i * 4], qt[i * 4 + 1], qt[i * 4 + 2], qt[i * 4 + 3], rm, m);
-      wl.set(turned(i, times(bodies[i].invI, back3(...L))), v);
+      const next = turned(i, times(bodies[i].invI, back3(...L)));
+      // Tumbling moves spin from one axis to another but never makes any. A long splinter that turns a
+      // good part of a circle in one substep would seem to, so what it gained is taken off again.
+      const [had, has] = [w[0] * L[0] + w[1] * L[1] + w[2] * L[2], next[0] * L[0] + next[1] * L[1] + next[2] * L[2]];
+      const k = has > had && has > 0 ? sqrt(had / has) : 1;
+      wl.set(next.map((u) => u * k), v);
       if (free[i]) turnInertia(i);
     }
   }
@@ -1028,6 +1042,7 @@ export function createPhysics(defs, links = [], models = new Map()) {
 
   let work = [];
   let currentH = 0;
+  let fastestTurn = 0;
 
   function prepareJoints(state) {
     work = [];

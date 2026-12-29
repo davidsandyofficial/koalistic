@@ -139,7 +139,7 @@ export function check(program, source, forcedMode) {
       return field.declared;
     }
     const holds = ['num', 'bool', 'vec2', 'vec3', 'color', 'rot', 'enum', 'unknown'];
-    if (!holds.includes(t.k) && !(t.k === 'entity' && what === 'a variable')) {
+    if (!holds.includes(t.k) && !(t.k === 'entity' && what === 'a variable') && !(t.k === 'row' && what === 'a variable' && !field.mutable)) {
       error('K202', `${what} can't hold ${describe(t)}`, t.k === 'string' ? 'a color looks like "#3b7a57"; other text can only go straight into label, stat, message or hint' : 'use a number, true or false, a color, a vector or a rotation', field.value);
       return UNKNOWN;
     }
