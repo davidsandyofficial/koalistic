@@ -385,6 +385,12 @@ export function createVista(gl, kit, shape, level, surveyOf) {
       kit.bind('uLandC', light, G.TEXTURE_2D_ARRAY);
       kit.set('uSlide', slide);
     },
+    shareSurveys() {
+      surveys.forEach((s, i) => {
+        kit.bind(`uSurvey${i}`, s.t);
+        kit.set(`uSurveyBox${i}`, s.box);
+      });
+    },
     shareSlopes: () => kit.bind('uLandB', slopes, G.TEXTURE_2D_ARRAY),
     /** Metres across the land that repeat every `every` metres, seen from the base. */
     wrap: (every) => base.map((v) => v - Math.floor(v / every) * every),

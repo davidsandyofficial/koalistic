@@ -61,10 +61,11 @@ export function landCode(program) {
   const seek = (e) => {
     if (!e || typeof e !== 'object') return;
     if (Array.isArray(e)) return void e.forEach(seek);
-    if (e.kind === 'call' && e.name === 'landscape') for (const a of e.args) if (a.ref?.in === 'fnref') wanted.push(a.name);
-    for (const key of ['value', 'args', 'a', 'b', 'cond']) seek(e[key]);
+    if (e.kind === 'call' && (e.name === 'landscape' || e.name === 'scatter')) for (const a of e.args) if (a.ref?.in === 'fnref') wanted.push(a.name);
+    for (const key of ['value', 'args', 'a', 'b', 'cond', 'call', 'then', 'other', 'body']) seek(e[key]);
   };
   program.entities.forEach((e) => e.fields.forEach((f) => seek(f.value)));
+  seek(program.view);
   const names = new Set();
   const consts = new Set();
   const surveys = [];

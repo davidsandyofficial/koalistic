@@ -12,7 +12,7 @@ export function readScene(program, state, held, before, me = 0) {
   const scene = {
     camera: null, lens: 0.035, aperture: 8, focus: null, exposure: 0,
     sun: { height: 0.75, bearing: 2.4 }, haze: 1.5, clouds: 0.25, fog: null,
-    lamps: [], pieces: [], poses: [], tags: [], smoke: [], fire: [], sparks: [], hear: [], bodies: [], cloths: [], water: null, wind: [0, 0, 0],
+    lamps: [], pieces: [], poses: [], tags: [], smoke: [], fire: [], sparks: [], hear: [], bodies: [], cloths: [], scatter: [], water: null, wind: [0, 0, 0],
     time: state.t / program.rate,
   };
   const { world } = state;
@@ -45,6 +45,7 @@ export function readScene(program, state, held, before, me = 0) {
       spot: list('lamps', (at, direction, spread, power, warmth = 4000) => ({ at, direction, spread, power, warmth })),
       place: list('pieces', (shape, material, at, facing = [0, 0, 0, 1], color = null) => ({ shape, material, position: at, facing, color, centre: middle(shape) })),
       animate: list('poses', (o, clip, at) => ({ body: o.b, clip, at })),
+      scatter: list('scatter', (kind, spacing, where = null, color = null) => ({ kind, spacing, where, color })),
       tag: (at, ...words) => { scene.tags.push({ at, text: words.map(show).join(' ') }); },
       smoke: list('smoke', (at, amount) => ({ at, amount })),
       fire: list('fire', (at, size) => ({ at, size })),

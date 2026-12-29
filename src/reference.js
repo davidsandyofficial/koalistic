@@ -91,6 +91,7 @@ export const NEW_FUNCTIONS = [
   fn('view', 'spot', ['at: vec3 m', 'direction: vec3 any', 'spread: angle', 'power: lm', 'warmth?: K'], 'nothing', 'a spotlight'),
   fn('view', 'place', ['shape: shape', 'material: material', 'at: vec3 m', 'facing?: rot', 'color?: color'], 'nothing', 'draws something that has no physics'),
   fn('view', 'animate', ['b: body', 'clip: words', 'at: s'], 'nothing', 'plays a movement stored in a model, such as "Run"; pass time to loop it. Movements without a name are "clip 1", "clip 2" and so on'),
+  fn('view', 'scatter', ['kind: text', 'spacing: m', 'where?: spread', 'color?: color'], 'nothing', 'spreads "pine", "tree", "bush", "tussock" or "stone" over a landscape, only for looks. A function, fn forest(x: m, z: m) -> num, says how much of each place they fill, 0 to 1'),
   fn('view', 'tag', ['at: vec3 m', '...'], 'nothing', 'text that floats in the world, such as a name'),
   fn('view', 'smoke', ['at: vec3 m', 'amount: num'], 'nothing', 'smoke from a point while it is called'),
   fn('view', 'fire', ['at: vec3 m', 'size: m'], 'nothing', 'a flame with light and smoke'),

@@ -10,6 +10,7 @@ import { shapeKey } from './shapes.js';
 import { PUFF, SKY_H, SKY_W, cloudBlock, mainLight, makeSky, warmth } from './sky.js';
 import { surveyOf } from './land.js';
 import { growPattern } from './textures.js';
+import { createScatter } from './scatter.js';
 import { createVista } from './vista.js';
 
 const NEAR = 0.08;
@@ -732,12 +733,14 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
   }
   /** Gets endless land ready, and moves everything so that its base is the middle of the world. */
   let landBody = null;
+  let grove = null; // what is scattered over the land
   let ground = [0, 0, 0]; // where the drawing's own zero is
   function settle(scene, eye, aim) {
     landBody = scene.bodies.find((b) => b.shape.kind === 'landscape') ?? null;
     if (vista && vista.shape !== landBody?.shape) {
       vista.remove();
-      vista = null;
+      grove?.remove();
+      vista = grove = null;
     }
     if (!landBody) {
       deep = DEEP;
@@ -764,7 +767,7 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
     for (const m of was.values()) [m[3], m[7], m[11]] = [m[3] - by[0], m[7] - by[1], m[11] - by[2]];
     for (const p of puffs) p.at = sub(p.at, by);
   }
-  const kit = { define: (name, sources) => extra.set(name, sources), use, set, bind, texture, triangle };
+  const kit = { define: (name, sources) => extra.set(name, sources), use, set, bind, texture, triangle, target, holding, mark: (n) => (n === undefined ? unitNext : (unitNext = n)) };
 
   function render(whole, { eye: eyeAt, target: aimAt }, seconds = 1 / 60) {
     if (gl.isContextLost()) return;
@@ -797,6 +800,8 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
     if (vista) {
       vista.update(eye, light.direction);
       vista.select(eye, sidesOf(steady));
+      if (scene.scatter.length && !grove) grove = createScatter(gl, kit, landBody.shape, { tier: level.tier, linear });
+      grove?.update(scene.scatter, eye, vista.base, sidesOf(steady), landBody.extra.snowline, vista.shareSurveys);
     }
 
     // Lights: the brightest and nearest first.
@@ -826,6 +831,16 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
       gl.clear(G.DEPTH_BUFFER_BIT);
       set('uView', m);
       solids(null, cast);
+      if (grove && i < 3) {
+        const sway = () => {
+          set('uView', m);
+          standing(scene, eye);
+          set('uFacing', light.direction);
+        };
+        grove.draw('plantShadow', 'farShadow', sway, { rough: true, within: reach[i], pictures: i === 2 });
+        use('shadow');
+        gl.disable(G.CULL_FACE);
+      }
     };
     for (let i = 0; i < 3; i++) {
       // Far shadow maps change slowly, so on phones they take turns.
@@ -869,6 +884,14 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
       shared();
       landUniforms(scene);
       vista.draw();
+      grove?.draw('plantPrepass', 'farPrepass', () => {
+        shared();
+        standing(scene, eye);
+        surfaces();
+        set('uStoneLayer', patternLayer('rock'));
+        set('uFrame', frame % 64);
+        set('uFacing', [0, 0, 0]);
+      });
     }
     const lawn = grassPatch(scene);
     if (lawn) {
@@ -973,6 +996,12 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
       lit();
       landUniforms(scene);
       vista.draw();
+      grove?.draw('plant', 'far', () => {
+        lit();
+        standing(scene, eye);
+        set('uStoneLayer', patternLayer('rock'));
+        set('uFacing', [0, 0, 0]);
+      });
     }
     if (lawn) {
       gl.disable(G.CULL_FACE);
@@ -1098,6 +1127,14 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
     const row = (i) => [m[i], m[4 + i], m[8 + i], m[12 + i]];
     const [x, y, z, w] = [0, 1, 2, 3].map(row);
     return [x, y].flatMap((a) => [w.map((v, i) => v + a[i]), w.map((v, i) => v - a[i])]).concat([w.map((v, i) => v + z[i])]);
+  }
+  /** What anything standing on the land needs to know. */
+  function standing(scene, eye) {
+    vista.share();
+    set('uEye', eye);
+    set('uWind', scene.wind.map((v) => Math.max(-14, Math.min(14, v))));
+    set('uTime', scene.time);
+    set('uTimeBefore', before ? timeBefore : scene.time);
   }
   function landUniforms(scene) {
     const { shape, material, color, extra: more } = landBody;

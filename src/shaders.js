@@ -656,6 +656,9 @@ vec3 shine(Surface s, vec3 p, vec3 v, float softness, float sheen, float thin, f
     float back = clamp(dot(-n, uSunDir) * 0.6 + 0.4, 0.0, 1.0) * pow(clamp(dot(-v, uSunDir), 0.0, 1.0), 3.0);
     float around = clamp((dot(n, uSunDir) + 0.5) / 2.25, 0.0, 1.0) - clamp(dot(n, uSunDir), 0.0, 1.0) * 0.6667;
     float there = thin > 0.0 ? sunlight(p, uSunDir, turn) : 1.0;
+#ifdef LAND
+    there *= hills.x;
+#endif
     o.soft += light * there * (max(0.0, around) * min(1.0, softness * 60.0) * vec3(1.0, 0.45, 0.3) + back * thin * 0.9) / PI;
   }
   if (sheen > 0.0) { float x = 1.0 - nv; o.soft += light * seen * clamp(dot(n, uSunDir), 0.0, 1.0) * x * x * x * sheen / PI; }
@@ -768,6 +771,208 @@ void main() {
   oNormal = vec4(s.normal, s.rough);
   vec2 a = vNow.xy / vNow.w - uJitter.xy, b = vWas.xy / vWas.w - uJitter.zw;
   oMove = vec4((a - b) * 0.5, 0.0, 1.0);
+}`;
+
+// --- things scattered over land -----------------------------------------------------------------
+
+/** Puts one copy of a plant or stone on the land, exactly where the land's own mesh is. */
+const STANDING = `
+${LAND_LOOKUP}
+layout(location = 3) in vec4 aAt; // where, how big, how it is turned
+layout(location = 4) in vec4 aAs; // the slope under it, its own shade, which of its kind
+uniform mat4 uView, uViewBefore;
+uniform vec3 uEye, uWind;
+uniform vec2 uTileAt;
+uniform vec4 uSpan; // where it starts to shrink away, and where it is gone
+uniform vec4 uPlantMore; // how much light goes through, is it green, does it lean with the land, is it stone
+uniform float uSlide, uTime, uTimeBefore;
+float standOn(vec2 at) {
+  int k = ringFor(at, uEye.xz);
+  float r = distance(at, uEye.xz) / (uRings.y * float(1 << k));
+  vec4 a = landC(k, at); float h = a.x + a.y;
+  float m = k + 1 < int(uRings.x) ? clamp((r - uSlide) / (0.985 - uSlide), 0.0, 1.0) : 0.0;
+  if (m > 0.0) { vec4 b = landC(k + 1, at); h = mix(h, b.x + b.y, m); }
+  return h;
+}
+vec2 sway(vec2 at, float t, float own) {
+  float gust = value2(at * 0.05 - uWind.xz * t * 0.05) * 0.8 + 0.2;
+  float shiver = sin(t * (2.1 + own * 1.7) + at.x * 1.3 + at.y * 0.9) * 0.35 + sin(t * (5.3 + own * 2.0) + at.y * 2.1) * 0.12;
+  return uWind.xz * 0.022 * gust * (1.0 + shiver);
+}
+`;
+const PLANT_VERTEX = `${HEAD}${HASH}
+invariant gl_Position;
+layout(location = 0) in vec3 aPlace;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec4 aSkin; // place in the picture, how much wind moves it, what it is
+${STANDING}
+out vec3 vWorld, vNormal, vPlace;
+out vec4 vSkin, vNow, vWas;
+flat out float vOwn;
+void main() {
+  vec2 at = aAt.xy + uTileAt;
+  float size = aAt.z * (1.0 - smoothstep(uSpan.x, uSpan.y, distance(at, uEye.xz)));
+  float c = cos(aAt.w), s = sin(aAt.w);
+  vec3 p = aPlace * size;
+  p = vec3(c * p.x + s * p.z, p.y, -s * p.x + c * p.z);
+  vec3 n = vec3(c * aNormal.x + s * aNormal.z, aNormal.y, -s * aNormal.x + c * aNormal.z);
+  p.y += dot(p.xz, aAs.xy) * uPlantMore.z;
+  vec3 root = vec3(at.x, standOn(at) - 0.03 - (1.0 - uPlantMore.z) * min(0.5, length(aAs.xy) * 0.35), at.y);
+  float bend = aSkin.z * size * (uPlantMore.z > 0.5 ? 0.9 : 2.2);
+  vec2 now = sway(at, uTime, aAs.z) * bend, was = sway(at, uTimeBefore, aAs.z) * bend;
+  vWorld = root + p + vec3(now.x, -dot(now, now) * 0.4, now.y);
+  vNormal = n; vPlace = aPlace; vSkin = aSkin; vOwn = aAs.z;
+  vNow = uView * vec4(vWorld, 1.0);
+  vWas = uViewBefore * vec4(root + p + vec3(was.x, -dot(was, was) * 0.4, was.y), 1.0);
+  gl_Position = vNow;
+}`;
+/** The same thing far away: one upright picture that turns to face the camera, or the sun when it casts a shadow. */
+const FAR_VERTEX = `${HEAD}${HASH}
+invariant gl_Position;
+${STANDING}
+uniform vec2 uFarSize[4];
+uniform float uFarRows;
+uniform vec3 uFacing; // a direction to face, or zero for the camera
+out vec3 vWorld;
+out vec4 vNow, vWas;
+out vec2 vUV;
+flat out vec3 vRight, vToward;
+flat out vec4 vWhich; // two pictures, how they mix, and its own shade
+void main() {
+  vec2 at = aAt.xy + uTileAt;
+  float size = aAt.z * (1.0 - smoothstep(uSpan.x, uSpan.y, distance(at, uEye.xz)));
+  vec2 toward = normalize(dot(uFacing, uFacing) > 0.0 ? uFacing.xz : uEye.xz - at);
+  vec3 right = vec3(toward.y, 0.0, -toward.x);
+  vec2 c = vec2(gl_VertexID % 2, gl_VertexID / 2);
+  vec2 box = uFarSize[int(aAs.w + 0.5)] * size;
+  vec3 root = vec3(at.x, standOn(at) - 0.03 - min(0.5, length(aAs.xy) * 0.35), at.y);
+  vWorld = root + right * (c.x * 2.0 - 1.0) * box.x + vec3(0.0, c.y * box.y, 0.0);
+  float turn = (atan(toward.x, toward.y) - aAt.w) / (2.0 * 3.14159265) * 8.0;
+  float v0 = floor(turn);
+  vWhich = vec4(mod(v0, 8.0), mod(v0 + 1.0, 8.0), turn - v0, aAs.z);
+  vUV = vec2(c.x, (floor(aAs.w + 0.5) + c.y) / uFarRows);
+  vRight = right; vToward = vec3(toward.x, 0.0, toward.y);
+  vNow = uView * vec4(vWorld, 1.0);
+  vWas = uViewBefore * vec4(vWorld, 1.0);
+  gl_Position = vNow;
+}`;
+const PLANT_COLORS = `
+uniform sampler2D uLeaves;
+uniform vec3 uPlant, uPlantBark;
+/** Colour of a leaf, a blade or bark, from where it is on the plant. */
+vec3 plantColor(vec4 skin, float own, vec4 leaf, vec3 place) {
+  int part = int(floor(skin.w)); float shade = fract(skin.w) * 2.0;
+  if (part == 1) { vec3 c = uPlant * leaf.r * (255.0 / 150.0) * mix(vec3(1.0), vec3(1.5, 1.05, 0.7), leaf.g * 0.55 + own * 0.3); return c * mix(0.45, 1.12, shade) * (0.82 + 0.36 * own); }
+  if (part == 2) { float t = skin.y; vec3 root = uPlant * vec3(0.42, 0.44, 0.30), tip = uPlant * mix(vec3(1.0, 0.96, 0.85), vec3(1.45, 1.32, 1.12), skin.x); return mix(root, tip, smoothstep(0.0, 0.75, t)) * (0.84 + 0.34 * own); }
+  return uPlantBark * (0.62 + 0.55 * value2(vec2(skin.x * 14.0, place.y * 5.0))) * (part == 0 ? 0.9 : 1.0);
+}
+`;
+const PLANT_SURFACE = `
+in vec3 vWorld, vNormal, vPlace;
+in vec4 vSkin, vNow, vWas;
+flat in float vOwn;
+uniform vec3 uEye;
+uniform vec4 uPlantMore;
+uniform sampler2DArray uColorTex, uDetailTex;
+uniform float uStoneLayer;
+${PLANT_COLORS}
+Surface surface(float speck) {
+  Surface s; s.glow = vec3(0.0); s.metal = 0.0;
+  int part = int(floor(vSkin.w)); float shade = fract(vSkin.w) * 2.0;
+  vec4 leaf = vec4(1.0);
+  if (part == 1) { leaf = texture(uLeaves, vSkin.xy); if (leaf.a < 0.32 + 0.3 * speck) discard; }
+  s.color = min(plantColor(vSkin, vOwn, leaf, vPlace), vec3(0.95));
+  vec3 n = normalize(vNormal);
+  if (part == 3) {
+    vec3 w = pow(abs(n), vec3(5.0)); w /= w.x + w.y + w.z; vec3 q = vWorld * 0.75; vec4 c = vec4(0.0), d = vec4(0.0); vec3 b = vec3(0.0); vec4 t;
+    c += texture(uColorTex, vec3(q.zy, uStoneLayer)) * w.x; t = texture(uDetailTex, vec3(q.zy, uStoneLayer)); d += t * w.x; b += vec3(0.0, t.y * 2.0 - 1.0, t.x * 2.0 - 1.0) * w.x;
+    c += texture(uColorTex, vec3(q.xz, uStoneLayer)) * w.y; t = texture(uDetailTex, vec3(q.xz, uStoneLayer)); d += t * w.y; b += vec3(t.x * 2.0 - 1.0, 0.0, t.y * 2.0 - 1.0) * w.y;
+    c += texture(uColorTex, vec3(q.xy, uStoneLayer)) * w.z; t = texture(uDetailTex, vec3(q.xy, uStoneLayer)); d += t * w.z; b += vec3(t.x * 2.0 - 1.0, t.y * 2.0 - 1.0, 0.0) * w.z;
+    // Lichen likes the tops of stones.
+    float lichen = smoothstep(0.62, 0.8, value2(vPlace.xz * 5.0 + vOwn * 40.0) * 0.7 + value2(vPlace.xz * 17.0) * 0.3) * smoothstep(0.1, 0.6, n.y);
+    s.color = mix(uPlant * (0.8 + 0.4 * vOwn) * c.rgb * (255.0 / 128.0), vec3(0.42, 0.42, 0.30), lichen * 0.6);
+    n = normalize(n + b * 0.8); s.rough = 0.92; s.shade = d.w * shade;
+  } else if (part == 1) { if (dot(n, uEye - vWorld) < 0.0) n = normalize(n - 1.4 * dot(n, normalize(uEye - vWorld)) * normalize(uEye - vWorld)); s.rough = 0.62; s.shade = mix(0.42, 1.0, shade); }
+  else if (part == 2) { s.rough = 0.6; s.shade = mix(0.3, 1.0, shade); }
+  else { s.rough = 0.95; s.shade = 0.85; }
+  s.normal = n;
+  return s;
+}
+`;
+const FAR_SURFACE = `
+in vec3 vWorld;
+in vec4 vNow, vWas;
+in vec2 vUV;
+flat in vec3 vRight, vToward;
+flat in vec4 vWhich;
+uniform vec3 uEye;
+uniform vec4 uPlantMore;
+uniform sampler2D uFarColor, uFarWay;
+Surface surface(float speck) {
+  Surface s; s.glow = vec3(0.0); s.metal = 0.0;
+  float v = fract(speck * 7.31) < vWhich.z ? vWhich.y : vWhich.x;
+  vec2 uv = vec2((v + clamp(vUV.x, 0.004, 0.996)) / 8.0, vUV.y);
+  vec2 dx = dFdx(vec2(vUV.x / 8.0, vUV.y)), dy = dFdy(vec2(vUV.x / 8.0, vUV.y));
+  vec4 c = textureGrad(uFarColor, uv, dx, dy);
+  if (c.a < 0.16 + 0.55 * speck) discard;
+  vec4 w = textureGrad(uFarWay, uv, dx, dy);
+  s.color = c.rgb * c.rgb * (0.82 + 0.36 * vWhich.w) * mix(vec3(1.0), vec3(1.16, 1.02, 0.84), vWhich.w);
+  vec3 n = w.xyz * 2.0 - 1.0;
+  s.normal = normalize(vRight * n.x + vec3(0.0, n.y, 0.0) + vToward * n.z);
+  s.rough = 0.7; s.shade = mix(0.35, 1.0, w.w);
+  return s;
+}
+`;
+const SURFACE_KIND = 'struct Surface { vec3 color; float rough, metal, shade; vec3 normal; vec3 glow; };\n';
+const standingPrepass = (own) => `${HEAD}${PI}${HASH}${SURFACE_KIND}${own}
+layout(location = 0) out vec4 oNormal;
+layout(location = 1) out vec4 oMove;
+uniform vec4 uJitter;
+uniform float uFrame;
+void main() {
+  Surface s = surface(dither(gl_FragCoord.xy, uFrame));
+  oNormal = vec4(s.normal, s.rough);
+  vec2 a = vNow.xy / vNow.w - uJitter.xy, b = vWas.xy / vWas.w - uJitter.zw;
+  oMove = vec4((a - b) * 0.5, 0.0, 1.0);
+}`;
+const standingForward = (own) => `${HEAD}${PI}${HASH}${SKY}${SURFACE_KIND}
+#ifndef LAND
+#define LAND 1
+#endif
+${LIGHT}${own}
+out vec4 color;
+void main() {
+  float jitter = dither(gl_FragCoord.xy, uFrame);
+  Surface s = surface(jitter);
+  vec3 c = shine(s, vWorld, normalize(uEye - vWorld), 0.0, 0.12 * uPlantMore.y, uPlantMore.x, jitter);
+  color = vec4(min(airBetween(c, vWorld, uEye, jitter), vec3(6e4)), 1.0);
+}`;
+const PLANT_SHADOW = `${HEAD}
+in vec4 vSkin; in vec3 vWorld, vNormal, vPlace; in vec4 vNow, vWas;
+uniform sampler2D uLeaves;
+void main() { if (vSkin.w >= 1.0 && vSkin.w < 2.0 && texture(uLeaves, vSkin.xy).a < 0.4) discard; }`;
+const FAR_SHADOW = `${HEAD}
+in vec2 vUV; flat in vec4 vWhich; uniform sampler2D uFarColor;
+void main() { if (texture(uFarColor, vec2((vWhich.x + clamp(vUV.x, 0.004, 0.996)) / 8.0, vUV.y)).a < 0.4) discard; }`;
+const PAINT_VERTEX = `${HEAD}
+layout(location = 0) in vec3 aPlace; layout(location = 1) in vec3 aNormal; layout(location = 2) in vec4 aSkin;
+uniform float uTurn; uniform vec4 uSpan;
+out vec3 vPlace, vWay; out vec4 vSkin;
+void main() {
+  vec3 toward = vec3(sin(uTurn), 0.0, cos(uTurn)), right = vec3(toward.z, 0.0, -toward.x);
+  vPlace = aPlace; vSkin = aSkin; vWay = vec3(dot(aNormal, right), aNormal.y, dot(aNormal, toward));
+  gl_Position = vec4(dot(aPlace, right) / uSpan.x, aPlace.y / uSpan.y * 2.0 - 1.0, -dot(aPlace, toward) / (uSpan.x * 2.0), 1.0);
+}`;
+const PAINT = `${HEAD}${HASH}${PLANT_COLORS}
+in vec3 vPlace, vWay; in vec4 vSkin;
+layout(location = 0) out vec4 oColor;
+layout(location = 1) out vec4 oWay;
+void main() {
+  vec4 leaf = vec4(1.0);
+  if (vSkin.w >= 1.0 && vSkin.w < 2.0) { leaf = texture(uLeaves, vSkin.xy); if (leaf.a < 0.4) discard; }
+  vec3 n = normalize(vWay); if (n.z < 0.0) n = normalize(vec3(n.xy, -0.4 * n.z));
+  oColor = vec4(sqrt(clamp(plantColor(vSkin, 0.5, leaf, vPlace), 0.0, 1.0)), 1.0);
+  oWay = vec4(n * 0.5 + 0.5, fract(vSkin.w) * 2.0);
 }`;
 
 const SKYDOME = `${HEAD}${PI}${HASH}${SKY}
@@ -1180,6 +1385,8 @@ export const PROGRAMS = {
   prepass: [solidVertex(false), PREPASS], forward: [solidVertex(false), FORWARD], glass: [solidVertex(false), GLASS],
   grassPrepass: [solidVertex(true), PREPASS], grass: [solidVertex(true), FORWARD],
   landPrepass: [LAND_VERTEX, LAND_PREPASS], land: [LAND_VERTEX, LAND_FORWARD],
+  plantPrepass: [PLANT_VERTEX, standingPrepass(PLANT_SURFACE)], plant: [PLANT_VERTEX, standingForward(PLANT_SURFACE)], plantShadow: [PLANT_VERTEX, PLANT_SHADOW],
+  farPrepass: [FAR_VERTEX, standingPrepass(FAR_SURFACE)], far: [FAR_VERTEX, standingForward(FAR_SURFACE)], farShadow: [FAR_VERTEX, FAR_SHADOW], plantPaint: [PAINT_VERTEX, PAINT],
   water: [WATER_VERTEX, WATER], puffs: [PUFF_VERTEX, PUFFS],
   smooth: [FULL, SMOOTH], bloomDown: [FULL, BLOOM_DOWN], bloomUp: [FULL, BLOOM_UP], meter: [FULL, METER], focus: [FULL, FOCUS], develop: [FULL, DEVELOP], copy: [FULL, COPY],
 };

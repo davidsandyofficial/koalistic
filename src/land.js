@@ -7,7 +7,7 @@ const { abs, floor, max, min, sqrt } = Math;
 export const CELL = 0.5; // metres between the points that things rest on
 const TILE = 16; // cells along a remembered tile
 
-const hash2 = (x, y) => {
+export const hash2 = (x, y) => {
   let h = Math.imul(x, 0x27d4eb2d) ^ Math.imul(y, 0x165667b1);
   h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
   h = Math.imul(h ^ (h >>> 12), 0x297a2d39);

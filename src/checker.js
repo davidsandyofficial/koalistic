@@ -38,6 +38,7 @@ const returns = (list) => list.some((s) => (s.kind === 'return' && s.value) || (
 // What a function given by name has to look like.
 const NAMED = {
   fn: { params: 2, gives: 'num', dim: M_DIM, says: 'a height', like: 'fn hills(x: m, z: m) -> m { return 2 m * noise(x / 20 m, z / 20 m) }' },
+  spread: { params: 2, gives: 'num', dim: NONE, says: 'how much of each place is filled, from 0 to 1', like: 'fn forest(x: m, z: m) -> num { return noise(x / 200 m, z / 200 m) }' },
   route: { params: 1, gives: 'vec2', dim: M_DIM, says: 'how far across and how high the road is', like: 'fn road(z: m) -> vec2 m { return vec2(40 m * sin(z / 300 m), 0 m) }' },
 };
 const VALUES = { dt: num(S_DIM), time: num(S_DIM), PI: num() };
@@ -76,6 +77,7 @@ const BLOCKS = {
 };
 const HOME = { ask: 'tick, view, hud or a rule', act: 'tick, or a function without ->', shape: 'body or view', joint: 'joint', view: 'view', hud: 'hud', sound: 'sound' };
 const USES = ['shape', 'joint', 'view', 'hud', 'sound', 'any', 'ask', 'act'];
+const KINDS = ['pine', 'tree', 'bush', 'tussock', 'stone'];
 const CLOTH_FIELDS = {
   width: 'm', height: 'm', grid: 'm', position: 'vec3 m', facing: 'rot', material: 'material', color: 'color', weight: 'kg/m^2', pin: 'text',
 };
@@ -814,6 +816,7 @@ export function check(program, source, forcedMode) {
       return undefined;
     });
     if (f.name === 'compound' && args.length % 2) error('K202', 'every shape in compound needs an offset after it', 'compound(box(1 m, 1 m, 1 m), vec3(0 m, 0 m, 0 m), ...)', e);
+    if (f.name === 'scatter' && args[0].kind === 'string' && !KINDS.includes(args[0].value)) unknown(args[0], args[0].value, KINDS, 'something to scatter');
     if (f.name === 'tone' && args[0].kind === 'string' && !['sine', 'triangle', 'square', 'saw'].includes(args[0].value)) unknown(args[0], args[0].value, ['sine', 'triangle', 'square', 'saw'], 'a wave');
     if (f.gives === 'joint') return { k: 'joint' };
     return f.result;
