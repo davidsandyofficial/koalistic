@@ -9,6 +9,7 @@ import { Refusal, hunt, listen, look, open, repair, report, run, test } from './
 import { buildPage } from './build.js';
 import { fullGuide, guide, topics } from './guide.js';
 import { explain } from './index.js';
+import { film } from './shoot.js';
 
 const MODERN = ['2026-07-28'];
 const LEGACY = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
@@ -27,6 +28,13 @@ const tool = (name, title, description, properties, required = [], annotations =
   name, title, description, inputSchema: { type: 'object', properties, required, additionalProperties: false }, annotations: { openWorldHint: false, ...annotations },
 });
 
+/** Ready-made requests that people can pick in their agent. */
+export const PROMPTS = [
+  { name: 'make_a_game', title: 'Make a game', description: 'From an idea to a finished game, with a check after every step', arguments: [{ name: 'idea', description: 'What the game is about', required: true }], write: ({ idea }) => `Make this game with Koalistic: ${idea}\n\nCall the guide tool first. Then work through these steps.\n\n${guide('studio')}` },
+  { name: 'change_a_game', title: 'Change a game', description: 'Changes one thing, and shows that everything else still works', arguments: [{ name: 'file', description: 'The .koala file', required: true }, { name: 'change', description: 'What should be different', required: true }], write: ({ file, change }) => `Change the Koalistic game ${file}: ${change}\n\nBefore you change anything, use test and run, and keep what they say. Make the change, check it, and use test, explore and look. If something that worked before has stopped working, put it right or go back. Finish by saying what changed and what you couldn't check.` },
+  { name: 'make_a_trailer', title: 'Make a trailer', description: 'Finds the best moments of a game and films them', arguments: [{ name: 'file', description: 'The .koala file', required: true }], write: ({ file }) => `Make a trailer of the Koalistic game ${file}. Use run and look with different scripts to find its ten best seconds, then film them. Look at the pictures of several moments before you hand it over.\n\n${guide('film')}` },
+];
+
 export const TOOLS = [
   tool('guide', 'Read the language guide', `How to write Koalistic. Call it first: without a topic you get the whole language in one page. Topics: ${topics.map((t) => t.name).join(', ')}.`, { topic: text('string', 'One part of the guide', { enum: topics.map((t) => t.name) }) }),
   tool('check', 'Check a game', 'Finds mistakes without running the game: syntax, names, units, and things used where they can\'t be. Each one has a line, a reason and usually the fix.', { ...GAME, ship: text('boolean', 'Treat unit mistakes as errors even in a sketch') }),
@@ -36,6 +44,7 @@ export const TOOLS = [
   tool('listen', 'Hear a sound', 'Renders a sound or music from the game, or a knock on a material such as oak@0.5 (half a metre big), and describes its length, pitch and loudness.', { ...GAME, name: text('string', 'Name of the sound') }, ['name']),
   tool('test', 'Run the playtests', 'Runs every playtest in the game.', GAME),
   tool('explore', 'Send in bots', 'Bots play the game, try to break its always rules and try to reach its goals. Each bug comes with the shortest inputs that cause it.', { ...GAME, bots: text('integer', 'How many bots. Default 30 for 3D and 200 for 2D'), seconds: text('number', 'How long each one plays') }),
+  tool('film', 'Film the game', 'Makes an MP4 video with sound from a script, for a trailer. Needs Chrome, Edge or Chromium on this computer. Slower than real time: a few seconds of a small film take about a minute without a graphics card.', { file: GAME.file, out: text('string', 'Where to write it, such as trailer.mp4'), ...SCRIPT, at: text('number', 'Start the film this many seconds into the script. Default 0'), seconds: text('number', 'How long the film is, up to 180. Default: the rest of the script'), width: text('integer', 'Default 1280'), height: text('integer', 'Default 720. Use 720 x 1280 for phones'), fps: text('integer', '24, 25, 30, 50 or 60. Default 30'), title: text('string', 'Words over the first seconds. Default: the name of the game. Give "" for none') }, ['file', 'out'], { readOnlyHint: false, destructiveHint: true, idempotentHint: true }),
   tool('build', 'Pack a game into one web page', 'Writes one HTML file with the game and its engine, ready to open, send or host.', { file: GAME.file, out: text('string', 'Where to write it, such as game.html') }, ['file', 'out'], { readOnlyHint: false, destructiveHint: true, idempotentHint: true }),
 ];
 
@@ -125,6 +134,16 @@ export function createServer({ root, version }) {
       ];
       return say(lines.filter(Boolean).join('\n'), { bugs: found.bugs, goals: found.goals });
     },
+    async film(args) {
+      const game = ready({ file: args.file });
+      const out = inside(args.out);
+      if (!/\.mp4$/i.test(out)) throw new Refusal('out has to end in .mp4');
+      const made = await film(game.from.path, game, { inputs: args.inputs, seed: args.seed, from: args.at ?? 0, seconds: args.seconds, width: args.width ?? 1280, height: args.height ?? 720, fps: args.fps ?? 30, title: args.title });
+      mkdirSync(dirname(out), { recursive: true });
+      writeFileSync(out, made.bytes);
+      const about = { out: args.out, bytes: made.bytes.length, seconds: made.seconds, pictures: made.pictures, sound: made.codecs?.length > 1 };
+      return say(`Wrote ${args.out}: ${made.seconds} s, ${made.pictures} pictures, ${about.sound ? 'with' : 'without'} sound.`, about);
+    },
     build(args) {
       const { program, from } = ready({ file: args.file });
       const out = inside(args.out);
@@ -149,16 +168,24 @@ export function createServer({ root, version }) {
     const bad = (code, message, data) => ({ jsonrpc: '2.0', id, error: { code, message, ...(data ? { data } : {}) } });
     if (method === 'initialize') {
       legacy = LEGACY.includes(params.protocolVersion) ? params.protocolVersion : LEGACY[0];
-      return good({ protocolVersion: legacy, capabilities: { tools: {} }, serverInfo: about, instructions });
+      return good({ protocolVersion: legacy, capabilities: { tools: {}, prompts: {} }, serverInfo: about, instructions });
     }
     const wanted = params._meta?.['io.modelcontextprotocol/protocolVersion'];
     const modern = wanted !== undefined;
     if (modern && !MODERN.includes(wanted)) return bad(-32022, 'Unsupported protocol version', { supported: [...MODERN, ...LEGACY], requested: wanted });
     const done = (result) => good(modern ? { resultType: 'complete', ...result, _meta: { 'io.modelcontextprotocol/serverInfo': about } } : result);
     const kept = modern ? { ttlMs: HOUR, cacheScope: 'public' } : {};
-    if (method === 'server/discover') return modern ? done({ supportedVersions: MODERN, capabilities: { tools: {} }, instructions, ...kept }) : bad(-32602, 'This request needs _meta with a protocol version');
+    if (method === 'server/discover') return modern ? done({ supportedVersions: MODERN, capabilities: { tools: {}, prompts: {} }, instructions, ...kept }) : bad(-32602, 'This request needs _meta with a protocol version');
     if (method === 'ping') return done({});
     if (method === 'tools/list') return done({ tools: TOOLS, ...kept });
+    if (method === 'prompts/list') return done({ prompts: PROMPTS.map(({ write, ...p }) => p), ...kept });
+    if (method === 'prompts/get') {
+      const p = PROMPTS.find((x) => x.name === params.name);
+      if (!p) return bad(-32602, `Unknown prompt: ${params.name}`);
+      const missing = p.arguments.find((a) => a.required && !params.arguments?.[a.name]);
+      if (missing) return bad(-32602, `"${missing.name}" is missing: ${missing.description}`);
+      return done({ description: p.description, messages: [{ role: 'user', content: { type: 'text', text: p.write(params.arguments) } }] });
+    }
     if (method !== 'tools/call') return bad(-32601, `Method not found: ${method}`);
     const t = TOOLS.find((x) => x.name === params.name);
     if (!t) return bad(-32602, `Unknown tool: ${params.name}`);

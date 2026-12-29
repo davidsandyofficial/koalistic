@@ -156,6 +156,25 @@ test('a repair never makes things worse', () => {
   assert.throws(() => listen(open(DROP), 'constructor'), /no sound called/);
 });
 
+test('offers ready-made requests, and says what is missing', async () => {
+  const { prompts } = (await ask('prompts/list')).result;
+  assert.deepEqual(prompts.map((p) => p.name), ['make_a_game', 'change_a_game', 'make_a_trailer']);
+  assert.ok(prompts.every((p) => p.write === undefined && p.arguments.length));
+  const got = await ask('prompts/get', { name: 'make_a_game', arguments: { idea: 'a penguin race' } });
+  assert.match(got.result.messages[0].content.text, /a penguin race[\s\S]*Brief/);
+  assert.equal((await ask('prompts/get', { name: 'make_a_game' })).error.code, -32602);
+  assert.equal((await ask('prompts/get', { name: 'cook' })).error.code, -32602);
+});
+
+test('a film is refused with a reason when it can\'t be made', async () => {
+  const wrong = async (more) => (await ask('tools/call', { name: 'film', arguments: { file: 'drop.koala', out: 'a.mp4', ...more } })).result.content[0].text;
+  assert.match(await wrong({ out: 'a.gif' }), /\.mp4/);
+  assert.match(await wrong({ out: '../a.mp4' }), /outside/);
+  assert.match(await wrong({ width: 333 }), /even/);
+  assert.match(await wrong({ fps: 7 }), /24, 25, 30/);
+  assert.match(await wrong({ seconds: 1000 }), /180/);
+});
+
 test('runs as a real process over standard input and output', async () => {
   const child = spawn(process.execPath, [bin, 'mcp'], { cwd: root });
   const lines = [];

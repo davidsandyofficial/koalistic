@@ -49,6 +49,27 @@ always "it stays on top" { Ball.position.y > land_height(Ball.position.x, Ball.p
   assert.deepEqual(explore(program, { bots: 2, seconds: 5 }).bugs, []);
 });
 
+test('the wall in the reference compiles and breaks', async () => {
+  const { BREAK_EXAMPLE } = await import('../src/guide.js');
+  const { diagnostics, program } = compile(`game "Piece" ship
+body Floor { shape = ground(); material = asphalt; fixed = true }
+${BREAK_EXAMPLE}
+tick {}
+always "x" { true }
+playtest "it breaks" { run 2 s; expect broken(Wall) > 0.02 }
+`);
+  assert.deepEqual(diagnostics, []);
+  assert.deepEqual(runPlaytests(program).map((t) => [t.ok, t.message]), [[true, null]]);
+});
+
+test('everything the guide says about files, weather and commands exists', async () => {
+  const { guide } = await import('../src/guide.js');
+  for (const topic of ['breaking', 'weather', 'assets', 'film', 'studio']) {
+    const text = guide(topic);
+    for (const [, name] of text.matchAll(/`(\w+)\(/g)) assert.ok(read('src/reference.js').includes(`'${name}'`), `${topic} mentions ${name}()`);
+  }
+});
+
 test('the generated docs are up to date', async () => {
   const { written } = await import('../scripts/write-docs.js');
   for (const [name, text] of Object.entries(written())) assert.ok(read(name) === text, `${name} is out of date. Run npm run docs`);

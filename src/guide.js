@@ -188,16 +188,116 @@ fn hills(x: m, z: m) -> m { return survey("valley.land", x, z) }
 
 The middle of the survey is at 0, 0, east is x and south is z. Past its edge the land runs back the way it came. Set the erosion to 0 m, since real land has its gullies already. Many countries give their height data away; keep the credit they ask for.`;
 
+/** Used by a test as well, so it is kept apart. */
+export const BREAK_EXAMPLE = `body Wall {
+  shape = box(4 m, 2 m, 0.2 m)
+  material = brick
+  pieces = 60
+  position = vec3(0 m, 1 m, -6 m)
+}
+body Ball {
+  shape = sphere(0.2 m)
+  material = steel
+  position = vec3(0 m, 1.4 m, 4 m)
+  velocity = vec3(0 m/s, 1 m/s, -(24 m/s))
+}`;
+const BREAKING = `## Things that break
+
+Give a body \`pieces\`, up to 200, and it can break. The material decides how: glass shatters round the blow, wood splits along its grain, brick comes apart in courses, steel hardly breaks at all. How hard it is comes from the measured toughness of the material, so a heavier or faster hit does more.
+
+\`\`\`
+${BREAK_EXAMPLE}
+\`\`\`
+
+- Hits from the physics break things by themselves. \`smash(Wall, point, 40 kJ)\` breaks one from code, and \`blast(point, 600 kJ)\` is an explosion that throws everything near it.
+- What loses its support falls. A house of several bodies stands on itself: take away a corner and the floor above comes down.
+- A body that other bodies rest on should be \`fixed = true\`. Broken pieces of it still fall.
+- \`broken(Wall)\` is the share that has come away, from 0 to 1. \`clear(Wall)\` takes the rubble away, and \`Wall.active = true\` builds it up again.
+- Dust, chips and the sound of it breaking come by themselves. About 300 pieces moving at once is comfortable on a phone.`;
+
+const WEATHER = `## Weather, sky and sea
+
+All of it is set in the world block, and can change as you play:
+
+\`\`\`
+state { wet = 0.0; }
+world {
+  rain = wet              // 0 to 1. Snow is the same: snow = 0.6
+  wind = vec3(6 m/s, 0 m/s, 2 m/s)
+  water = 0 m             // the level of the sea, for games that have one
+  waves = 1.5 m           // from trough to crest
+}
+\`\`\`
+
+- Rain wets the ground, makes puddles with rings in them, dims the sun, greys the sky and makes tyres slip: a wet road has about two thirds of its grip and a snowy one far less. Snow settles on whatever faces the sky. Roofs and glass keep both out.
+- \`lightning(point)\` in tick makes a stroke and its flash; the thunder comes later, as late as the distance says.
+- The sea has sharp crests, and waves that things float on are the waves you see. Whitecaps cover as much of it as sailors have measured for that wind, so a windy sea needs \`wind\` as well as \`waves\`.
+- In view, \`clouds(0.4)\` sets fair-weather cloud, \`haze(2)\` the clearness of the air, \`sun(height, bearing)\` the time of day, and \`spray(point, amount)\` throws up water, such as behind a wheel.`;
+
+const FILM = `## Films and trailers
+
+\`koalistic film game.koala trailer.mp4 --time 12 --inputs '[{"for":3,"move":[0,1]},{"for":0.1,"jump":true},{"for":9}]'\`
+
+The game is played exactly as scripted, and every picture gets the time it needs, so a slow computer makes as smooth a film as a fast one. The result is an MP4 with sound that sites and phones can play.
+
+- \`--size 1920x1080\` is wide, \`1080x1920\` is tall for phones. \`--at 4\` starts the film 4 s into the script. \`--fps\` is 24, 25, 30, 50 or 60. \`--title "Name"\` changes the words over the first seconds, and \`--title ""\` leaves them out.
+- It needs Chrome, Edge or Chromium on the computer. Without one it prints an address to open in any new browser, which makes the same film. KOALISTIC_BROWSER names a browser outright.
+- Players can do it too: Pause, then "Make a film", turns their last seconds of play into a film to save or share, on a phone as well.
+- For a trailer, script the best ten seconds rather than the first ten. Give the game a camera state that a hidden button switches, so that the film can cut between views.`;
+
+const ASSETS = `## Models, voices and music from elsewhere
+
+Most things can be built from shapes, materials and sound layers, and stay tiny. When you need something made elsewhere, put the file next to the game and name it.
+
+| You want | Write | Files |
+|---|---|---|
+| a 3D model | \`shape = model("fox.glb", 0.6 m)\` in a body, or \`place(model("lamp.glb", 1 m), steel, at)\` in view | .glb (glTF 2.0), with its pictures, bones and movements; plain or packed with meshoptimizer |
+| a movement stored in a model | \`animate(Fox, "Run", time)\` in view | inside the .glb |
+| a voice, a sound or a song | \`sound Hello { file("hello.mp3") }\`, then \`play(Hello)\` | .mp3, .wav, .ogg, .m4a |
+| real mountains | \`survey("valley.land", x, z)\` | made by \`koalistic survey\` from height data |
+
+Free tools that make such files. They run on your own computer, and most want a strong graphics card. Licences change, so read them again before you sell anything.
+
+- Models from a picture: TRELLIS and TRELLIS.2 by Microsoft (MIT) save .glb. Their WebP pictures show in the game but not in photographs, so for \`look\` save without WebP.
+- Bones for a model: UniRig by VAST (MIT) takes and gives .glb.
+- Movements: the Universal Animation Library by Quaternius (public domain) has hundreds, ready for .glb.
+- Speech: Kokoro (Apache 2.0) writes .wav, and is small enough for an ordinary computer.
+- Songs: ACE-Step 1.5 (MIT). Check that a song isn't close to a known one before you publish it.
+- Whole landscapes and rooms: Infinigen by Princeton (BSD), through Blender.
+- Tencent's HY-Motion and HunyuanVideo-Foley don't allow use, or use of what they make, in the European Union, the United Kingdom or South Korea.
+
+Draco compression and Basis pictures can't be read. In Blender's glTF export, leave "Compression" off. Keep a model under 100,000 triangles and its pictures at 1024 x 1024 for phones.`;
+
+const STUDIO = `## Making a whole game, step by step
+
+This is a way of working for one agent, or for several that share the work. Each step ends with a check that a tool does, not an opinion.
+
+1. **Brief.** Ask the person at most four questions, each with a usual answer: what you do in the game, how it should feel, how it looks, and how it ends. Write one page, \`BRIEF.md\`: their own words, the first minute of play, what makes it hard, the features, and what is left for later. Don't build what isn't in it.
+2. **Greybox.** Bodies, controls and camera only, in plain shapes. Check: \`check\` is clean, \`run\` shows that each control does what the brief says, and \`look\` shows the player and where to go.
+3. **Rules.** Winning, losing and starting again. Check: a \`goal\` for winning, an \`always\` for what must never happen, a \`playtest\` for each control, then \`test\` and \`explore\`. A goal no bot reaches is probably impossible.
+4. **World.** Real materials, light, land, weather. Check: \`look\` from the game's own camera at the start, the middle and the end. The thing to do next has to stand out.
+5. **Sound.** What touches already sounds. Add engines, music and signals. Check: \`listen\` to each one.
+6. **Feel.** Change one number at a time, and \`run\` the same script before and after. Use \`tune\` for numbers that should match a measurement.
+7. **Try it as a stranger.** \`play\` it on a phone. Can someone tell within ten seconds what to do?
+8. **Hand over.** \`build\` it, \`film\` a trailer, and write a short note: each line of the brief marked done, missing or changed; what the bots found; and "not yet played by a person", until one has.
+
+With several agents, split it by block, so that they don't write over each other: a director keeps \`BRIEF.md\` and says when a step is done; a designer owns \`state\`, \`tick\` and the rules; a builder owns \`body\`, \`joint\` and \`world\`; an artist owns \`view\`, \`hud\` and models; someone owns \`sound\` and \`music\`; and a tester owns the playtests, runs \`explore\`, and is never the one who wrote the code. Only one of them edits the file at a time. After each change run \`test\`, and go back if something that worked has stopped working.`;
+
 const TOPICS = {
   rules: ['the whole grammar', () => RULES],
   example: ['a complete 3D game', () => `\`\`\`koala\n${EXAMPLE}\`\`\``],
   bodies: ['fields of a body, and the world block', () => `## Bodies\n\nEvery body has these fields, plus any of your own. All can be read and changed in tick, except shape, material and mass.\n\n${fields(BODY_FIELDS)}\n\n## The world block\n\n${fields(WORLD_FIELDS)}\n\n## Shapes\n\n${functions('shape')}`],
   land: ['endless mountains, roads, forests and real height data', () => LAND],
+  breaking: ['walls, glass and houses that break, and explosions', () => BREAKING],
+  weather: ['rain, snow, lightning, wind, clouds and the sea', () => WEATHER],
   materials: ['every real material', () => `## Materials\n\n${materials()}`],
   joints: ['ropes, hinges, wheels and other joints', () => `## Joints\n\n\`world\` can stand in for the second body. Joined bodies don't bump into each other.\n\n${functions('joint')}\n\nYou can read these from a joint:\n\n${fields(JOINT_FIELDS)}`],
   actions: ['what tick can do, and questions a game can ask', () => `## Acting on the world (tick only)\n\n${functions('act')}\n\n## Asking about the world\n\n${functions('ask')}`],
   view: ['camera, light, effects and words on screen', () => `## The view block (3D)\n\nBodies are drawn for you. Without a view block you still get daylight and a camera you can drag.\n\n${functions('view')}\n\n## The hud block\n\n${functions('hud')}\n\n## The draw block (2D)\n\nDistances are in metres with y up: \`camera(x, y, width)\`, \`background(color)\`, \`circle(x, y, r, color)\`, \`box(x, y, w, h, color)\` centred, \`line(x1, y1, x2, y2, thickness, color)\`, \`label(x, y, text or values...)\`.`],
   sound: ['sounds and music', () => `## Sounds\n\nThings that touch make the right sound by themselves. For the rest, write a \`sound\` block out of these layers:\n\n${functions('sound')}\n\nPlay them from tick with \`play(Ping)\` or \`play_at(Ping, position)\`, or keep one going from view with \`hear(Motor, position, pitch, volume)\`.`],
+  assets: ['3D models, voices and music made elsewhere, and free tools that make them', () => ASSETS],
+  film: ['trailers: an MP4 of the game, with sound', () => FILM],
+  studio: ['how to make a whole game, for one agent or several', () => STUDIO],
   maths: ['maths, vectors and rotations', () => `## Maths\n\nBuilt-in values: \`dt\` (length of one tick), \`time\` (seconds so far), \`PI\`.\n\n${list(OLD_FUNCTIONS.map(([n, a, h]) => `\`${n}(${a})\`: ${h}`))}\n${functions('any')}`],
   errors: ['what each error code means', () => `## Error codes\n\n${list(ERRORS.map(([c, h]) => `${c}: ${h}`))}\n\nMost errors come with the fix. \`koalistic fix\` applies the safe ones.`],
 };
@@ -212,7 +312,9 @@ export const WORKFLOW = `## How to work
 3. \`run\` it with scripted inputs and watch values, to see that it does what you meant.
 4. \`look\` at it. You get a photograph, even without a screen. Look early: a camera that points the wrong way is the most common mistake.
 5. Add \`always\` rules, \`goal\`s and \`playtest\`s, then \`test\` and \`explore\`. Bots find what you didn't think of.
-6. \`play\` serves it to a phone or computer, and \`build\` packs it into one HTML file.
+6. \`play\` serves it to a phone or computer, \`build\` packs it into one HTML file, and \`film\` makes a trailer.
+
+For a whole game rather than a quick one, follow the steps under "Making a whole game".
 
 Good to know:
 
@@ -245,7 +347,7 @@ git clone https://github.com/davidsandyofficial/koalistic.git
 node koalistic/bin/koalistic.js help
 \`\`\`
 
-As a tool server for agents (Model Context Protocol, over stdio), use the command \`node\` with the arguments \`["/path/to/koalistic/bin/koalistic.js", "mcp"]\`. It offers the tools guide, check, fix, run, look, listen, test, explore and build. Every command also takes \`--json\`.
+As a tool server for agents (Model Context Protocol, over stdio), use the command \`node\` with the arguments \`["/path/to/koalistic/bin/koalistic.js", "mcp"]\`. It offers the tools guide, check, fix, run, look, listen, test, explore, film and build, and the prompts make_a_game, change_a_game and make_a_trailer. Every command also takes \`--json\`.
 
 ${WORKFLOW}
 
@@ -255,6 +357,6 @@ ${guide('example')}
 
 ${RULES}
 
-${['bodies', 'land', 'materials', 'joints', 'actions', 'view', 'sound', 'maths', 'errors'].map(guide).join('\n\n')}
+${['bodies', 'land', 'breaking', 'weather', 'materials', 'joints', 'actions', 'view', 'sound', 'assets', 'maths', 'film', 'studio', 'errors'].map(guide).join('\n\n')}
 `;
 }

@@ -44,6 +44,8 @@
   <li><a href="#shapes">Shapes</a></li>
   <li><a href="#endless-land">Endless land</a></li>
   <li><a href="#real-land">Real land</a></li>
+  <li><a href="#things-that-break">Things that break</a></li>
+  <li><a href="#weather-sky-and-sea">Weather, sky and sea</a></li>
   <li><a href="#materials">Materials</a></li>
   <li><a href="#joints">Joints</a></li>
   <li><a href="#acting-on-the-world-tick-only">Acting on the world (tick only)</a></li>
@@ -52,6 +54,9 @@
   <li><a href="#the-hud-block">The hud block</a></li>
   <li><a href="#the-draw-block-2d">The draw block (2D)</a></li>
   <li><a href="#sounds">Sounds</a></li>
+  <li><a href="#models-voices-and-music-from-elsewhere">Models, voices and music from elsewhere</a></li>
+  <li><a href="#films-and-trailers">Films and trailers</a></li>
+  <li><a href="#making-a-whole-game-step-by-step">Making a whole game, step by step</a></li>
   <li><a href="#maths">Maths</a></li>
   <li><a href="#error-codes">Error codes</a></li>
 </ul>
@@ -119,6 +124,8 @@
 <li><code>wind</code> (vec3 m/s): moving air</li>
 <li><code>water</code> (m): height of the water; leave out for no water</li>
 <li><code>waves</code> (m): height of the waves, trough to crest</li>
+<li><code>rain</code> (num): from 0 (dry) to 1 (a downpour). Wets the land and everything under the open sky, makes land and roads slippery, and is seen and heard</li>
+<li><code>snow</code> (num): the same for snow, which also settles</li>
 <li><code>quiet</code> (bool): true turns off the automatic sounds of things that touch</li>
 </ul>
 <h2 id="shapes">Shapes</h2>
@@ -165,6 +172,44 @@ view { scatter("pine", 7 m, forest); scatter("tussock", 0.8 m) }</pre>
 <p><code>koalistic survey valley.tif --credit "LINZ, CC BY 4.0"</code> packs measured heights into a small <code>.land</code> file. It reads GeoTIFF, ESRI ASCII grids (.asc) and SRTM tiles (.hgt). Then use it as the shape, or mix it with your own:</p>
 <pre>fn hills(x: m, z: m) -&gt; m { return survey("valley.land", x, z) }</pre>
 <p>The middle of the survey is at 0, 0, east is x and south is z. Past its edge the land runs back the way it came. Set the erosion to 0 m, since real land has its gullies already. Many countries give their height data away; keep the credit they ask for.</p>
+
+<h2 id="things-that-break">Things that break</h2>
+<p>Give a body <code>pieces</code>, up to 200, and it can break. The material decides how: glass shatters round the blow, wood splits along its grain, brick comes apart in courses, steel hardly breaks at all. How hard it is comes from the measured toughness of the material, so a heavier or faster hit does more.</p>
+<pre>body Wall {
+  shape = box(4 m, 2 m, 0.2 m)
+  material = brick
+  pieces = 60
+  position = vec3(0 m, 1 m, -6 m)
+}
+body Ball {
+  shape = sphere(0.2 m)
+  material = steel
+  position = vec3(0 m, 1.4 m, 4 m)
+  velocity = vec3(0 m/s, 1 m/s, -(24 m/s))
+}</pre>
+<ul>
+<li>Hits from the physics break things by themselves. <code>smash(Wall, point, 40 kJ)</code> breaks one from code, and <code>blast(point, 600 kJ)</code> is an explosion that throws everything near it.</li>
+<li>What loses its support falls. A house of several bodies stands on itself: take away a corner and the floor above comes down.</li>
+<li>A body that other bodies rest on should be <code>fixed = true</code>. Broken pieces of it still fall.</li>
+<li><code>broken(Wall)</code> is the share that has come away, from 0 to 1. <code>clear(Wall)</code> takes the rubble away, and <code>Wall.active = true</code> builds it up again.</li>
+<li>Dust, chips and the sound of it breaking come by themselves. About 300 pieces moving at once is comfortable on a phone.</li>
+</ul>
+
+<h2 id="weather-sky-and-sea">Weather, sky and sea</h2>
+<p>All of it is set in the world block, and can change as you play:</p>
+<pre>state { wet = 0.0; }
+world {
+  rain = wet              // 0 to 1. Snow is the same: snow = 0.6
+  wind = vec3(6 m/s, 0 m/s, 2 m/s)
+  water = 0 m             // the level of the sea, for games that have one
+  waves = 1.5 m           // from trough to crest
+}</pre>
+<ul>
+<li>Rain wets the ground, makes puddles with rings in them, dims the sun, greys the sky and makes tyres slip: a wet road has about two thirds of its grip and a snowy one far less. Snow settles on whatever faces the sky. Roofs and glass keep both out.</li>
+<li><code>lightning(point)</code> in tick makes a stroke and its flash; the thunder comes later, as late as the distance says.</li>
+<li>The sea has sharp crests, and waves that things float on are the waves you see. Whitecaps cover as much of it as sailors have measured for that wind, so a windy sea needs <code>wind</code> as well as <code>waves</code>.</li>
+<li>In view, <code>clouds(0.4)</code> sets fair-weather cloud, <code>haze(2)</code> the clearness of the air, <code>sun(height, bearing)</code> the time of day, and <code>spray(point, amount)</code> throws up water, such as behind a wheel.</li>
+</ul>
 
 <h2 id="materials">Materials</h2>
 <p>One word decides how a thing weighs, slides, bounces, sounds and looks.</p>
@@ -252,6 +297,7 @@ view { scatter("pine", 7 m, forest); scatter("tussock", 0.8 m) }</pre>
 <li><code>stop(sound: sound)</code>: stops music</li>
 <li><code>smash(b: body, at: vec3 m, energy: J)</code>: hits a thing that has pieces with this much energy; what that is not enough to break is remembered</li>
 <li><code>blast(at: vec3 m, energy: J)</code>: an explosion: throws things about and breaks what is near. A hand grenade is about 600 kJ</li>
+<li><code>lightning(at: vec3 m)</code>: a flash of lightning that comes down here. The thunder follows as late as the distance says</li>
 <li><code>clear(b: body)</code>: takes away the pieces of a broken thing. To mend it, set active to true</li>
 </ul>
 <h2 id="asking-about-the-world">Asking about the world</h2>
@@ -292,6 +338,7 @@ view { scatter("pine", 7 m, forest); scatter("tussock", 0.8 m) }</pre>
 <li><code>smoke(at: vec3 m, amount: num)</code>: smoke from a point while it is called</li>
 <li><code>fire(at: vec3 m, size: m)</code>: a flame with light and smoke</li>
 <li><code>sparks(at: vec3 m, amount: num)</code>: glowing sparks</li>
+<li><code>spray(at: vec3 m, amount: num)</code>: water thrown up, such as behind a wheel on a wet road</li>
 <li><code>hear(sound: sound, at: vec3 m, pitch?: num, volume?: num)</code>: a looping sound that lasts while it is called, such as an engine</li>
 </ul>
 <h2 id="the-hud-block">The hud block</h2>
@@ -316,6 +363,50 @@ view { scatter("pine", 7 m, forest); scatter("tussock", 0.8 m) }</pre>
 <li><code>file(name: text)</code>: a recorded sound such as "splash.mp3"</li>
 </ul>
 <p>Play them from tick with <code>play(Ping)</code> or <code>play_at(Ping, position)</code>, or keep one going from view with <code>hear(Motor, position, pitch, volume)</code>.</p>
+
+<h2 id="models-voices-and-music-from-elsewhere">Models, voices and music from elsewhere</h2>
+<p>Most things can be built from shapes, materials and sound layers, and stay tiny. When you need something made elsewhere, put the file next to the game and name it.</p>
+<p>| You want | Write | Files |</p>
+<p>|---|---|---|</p>
+<p>| a 3D model | <code>shape = model("fox.glb", 0.6 m)</code> in a body, or <code>place(model("lamp.glb", 1 m), steel, at)</code> in view | .glb (glTF 2.0), with its pictures, bones and movements; plain or packed with meshoptimizer |</p>
+<p>| a movement stored in a model | <code>animate(Fox, "Run", time)</code> in view | inside the .glb |</p>
+<p>| a voice, a sound or a song | <code>sound Hello { file("hello.mp3") }</code>, then <code>play(Hello)</code> | .mp3, .wav, .ogg, .m4a |</p>
+<p>| real mountains | <code>survey("valley.land", x, z)</code> | made by <code>koalistic survey</code> from height data |</p>
+<p>Free tools that make such files. They run on your own computer, and most want a strong graphics card. Licences change, so read them again before you sell anything.</p>
+<ul>
+<li>Models from a picture: TRELLIS and TRELLIS.2 by Microsoft (MIT) save .glb. Their WebP pictures show in the game but not in photographs, so for <code>look</code> save without WebP.</li>
+<li>Bones for a model: UniRig by VAST (MIT) takes and gives .glb.</li>
+<li>Movements: the Universal Animation Library by Quaternius (public domain) has hundreds, ready for .glb.</li>
+<li>Speech: Kokoro (Apache 2.0) writes .wav, and is small enough for an ordinary computer.</li>
+<li>Songs: ACE-Step 1.5 (MIT). Check that a song isn't close to a known one before you publish it.</li>
+<li>Whole landscapes and rooms: Infinigen by Princeton (BSD), through Blender.</li>
+<li>Tencent's HY-Motion and HunyuanVideo-Foley don't allow use, or use of what they make, in the European Union, the United Kingdom or South Korea.</li>
+</ul>
+<p>Draco compression and Basis pictures can't be read. In Blender's glTF export, leave "Compression" off. Keep a model under 100,000 triangles and its pictures at 1024 x 1024 for phones.</p>
+
+<h2 id="films-and-trailers">Films and trailers</h2>
+<p><code>koalistic film game.koala trailer.mp4 --time 12 --inputs '[{"for":3,"move":[0,1]},{"for":0.1,"jump":true},{"for":9}]'</code></p>
+<p>The game is played exactly as scripted, and every picture gets the time it needs, so a slow computer makes as smooth a film as a fast one. The result is an MP4 with sound that sites and phones can play.</p>
+<ul>
+<li><code>--size 1920x1080</code> is wide, <code>1080x1920</code> is tall for phones. <code>--at 4</code> starts the film 4 s into the script. <code>--fps</code> is 24, 25, 30, 50 or 60. <code>--title "Name"</code> changes the words over the first seconds, and <code>--title ""</code> leaves them out.</li>
+<li>It needs Chrome, Edge or Chromium on the computer. Without one it prints an address to open in any new browser, which makes the same film. KOALISTIC_BROWSER names a browser outright.</li>
+<li>Players can do it too: Pause, then "Make a film", turns their last seconds of play into a film to save or share, on a phone as well.</li>
+<li>For a trailer, script the best ten seconds rather than the first ten. Give the game a camera state that a hidden button switches, so that the film can cut between views.</li>
+</ul>
+
+<h2 id="making-a-whole-game-step-by-step">Making a whole game, step by step</h2>
+<p>This is a way of working for one agent, or for several that share the work. Each step ends with a check that a tool does, not an opinion.</p>
+<ul>
+<li>**Brief.** Ask the person at most four questions, each with a usual answer: what you do in the game, how it should feel, how it looks, and how it ends. Write one page, <code>BRIEF.md</code>: their own words, the first minute of play, what makes it hard, the features, and what is left for later. Don't build what isn't in it.</li>
+<li>**Greybox.** Bodies, controls and camera only, in plain shapes. Check: <code>check</code> is clean, <code>run</code> shows that each control does what the brief says, and <code>look</code> shows the player and where to go.</li>
+<li>**Rules.** Winning, losing and starting again. Check: a <code>goal</code> for winning, an <code>always</code> for what must never happen, a <code>playtest</code> for each control, then <code>test</code> and <code>explore</code>. A goal no bot reaches is probably impossible.</li>
+<li>**World.** Real materials, light, land, weather. Check: <code>look</code> from the game's own camera at the start, the middle and the end. The thing to do next has to stand out.</li>
+<li>**Sound.** What touches already sounds. Add engines, music and signals. Check: <code>listen</code> to each one.</li>
+<li>**Feel.** Change one number at a time, and <code>run</code> the same script before and after. Use <code>tune</code> for numbers that should match a measurement.</li>
+<li>**Try it as a stranger.** <code>play</code> it on a phone. Can someone tell within ten seconds what to do?</li>
+<li>**Hand over.** <code>build</code> it, <code>film</code> a trailer, and write a short note: each line of the brief marked done, missing or changed; what the bots found; and "not yet played by a person", until one has.</li>
+</ul>
+<p>With several agents, split it by block, so that they don't write over each other: a director keeps <code>BRIEF.md</code> and says when a step is done; a designer owns <code>state</code>, <code>tick</code> and the rules; a builder owns <code>body</code>, <code>joint</code> and <code>world</code>; an artist owns <code>view</code>, <code>hud</code> and models; someone owns <code>sound</code> and <code>music</code>; and a tester owns the playtests, runs <code>explore</code>, and is never the one who wrote the code. Only one of them edits the file at a time. After each change run <code>test</code>, and go back if something that worked has stopped working.</p>
 
 <h2 id="maths">Maths</h2>
 <p>Built-in values: <code>dt</code> (length of one tick), <code>time</code> (seconds so far), <code>PI</code>.</p>
