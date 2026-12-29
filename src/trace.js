@@ -690,7 +690,7 @@ export function createTracer(scene, materials, view, { width, height, texture = 
     if (part === 1) {
       const [bright, warm] = leafAt(D, A, B, C, hit.u, hit.v);
       const m = (warm / 255) * 0.55 + p.shade * 0.3;
-      S.color = look.base.map((v, k) => min(0.95, v * (bright / 150) * (1 + ([0.5, 0.05, -0.3][k]) * m) * (0.45 + 0.67 * shade) * own * 1.35)); // a little extra for the light that comes through
+      S.color = look.base.map((v, k) => min(0.95, v * (bright / 150) * (1 + ([0.5, 0.05, -0.3][k]) * m) * (0.45 + 0.67 * shade) * own));
       S.rough = 0.65;
     } else if (part === 2) {
       const t = min(1, max(0, at(7) / 0.75));
@@ -704,7 +704,7 @@ export function createTracer(scene, materials, view, { width, height, texture = 
     S.thin = part === 1 || part === 2 ? look.plant.thin : 0;
   }
 
-  const S = { color: [0, 0, 0], rough: 1, metal: false, n: [0, 1, 0], flat: [0, 1, 0], clear: 0, ior: 1.5, tint: [1, 1, 1], soft: 0, glow: null, water: false, sheen: 0 };
+  const S = { thin: 0, color: [0, 0, 0], rough: 1, metal: false, n: [0, 1, 0], flat: [0, 1, 0], clear: 0, ior: 1.5, tint: [1, 1, 1], soft: 0, glow: null, water: false, sheen: 0 };
   function surfaceAt(px, py, pz) {
     const p = P[hit.i];
     S.water = false;
@@ -727,6 +727,7 @@ export function createTracer(scene, materials, view, { width, height, texture = 
     const look = looks[p.look];
     const { m, base } = look;
     S.pane = false;
+    S.thin = 0;
     if (look.plant) {
       [S.metal, S.clear, S.soft, S.glow, S.water] = [false, 0, 0, null, false];
       return void plantSurface(p, look);
@@ -938,8 +939,9 @@ export function createTracer(scene, materials, view, { width, height, texture = 
       let { n, flat } = S;
       const inside = dot(flat, v) > 0;
       if (inside) {
-        n = n.map((q) => -q);
         flat = flat.map((q) => -q);
+        // A leaf keeps the direction of the whole crown, whichever side of it is seen.
+        n = S.thin ? n : n.map((q) => -q);
       }
       if (dot(n, v) > -0.02) n = unit([n[0] - v[0] * 0.05 + flat[0] * 0.3, n[1] - v[1] * 0.05 + flat[1] * 0.3, n[2] - v[2] * 0.05 + flat[2] * 0.3]);
       const step = 1e-4 + travelled * 1e-6;
@@ -1022,12 +1024,15 @@ export function createTracer(scene, materials, view, { width, height, texture = 
           out[k] += (k === 0 ? tr : k === 1 ? tg : tb) * got * color[k] * way[k];
         }
       };
-      if (sun[0] + sun[1] + sun[2] > 0 && dot(flat, toSun) > -soft) {
+      const through = S.thin > 0 && dot(flat, toSun) < 0; // sunlight that shines through a leaf
+      if (sun[0] + sun[1] + sun[2] > 0 && (through || dot(flat, toSun) > -soft)) {
         // Aim at a random point of the sun's disc, which makes real soft shadows.
         const r = 0.00465 * sqrt(random());
         const t = 2 * PI * random();
         const l = mixed(toSun, r * cos(t), r * sin(t), sqrt(1 - r * r));
-        let way = clearWay(qx, qy, qz, l, FAR);
+        const far = through ? -8 : 0;
+        let way = clearWay(qx + flat[0] * step * far, qy + flat[1] * step * far, qz + flat[2] * step * far, l, FAR);
+        if (way && through) way = way.map((q) => q * (0.35 + S.thin));
         if (way && under) {
           const path = (water.level - py) / max(0.2, l[1]);
           way = way.map((q, k) => q * exp(-LOST[k] * path) * 0.97);
