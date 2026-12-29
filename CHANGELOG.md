@@ -1,5 +1,45 @@
 # Changelog
 
+## 0.4.0 (2026-12-29)
+
+Things break now, weather comes over the hills, and any game can film itself. The new example, Wrecking Day, is a brick house and eight cannonballs.
+
+**Things that break**
+- `pieces = 60` lets a body break. Glass, wood, brick and stone each come apart their own way, and the measured toughness of the material decides how hard that is
+- What loses its support falls. `smash`, `blast`, `broken` and `clear` in code; dust, chips and sound by themselves
+- Energy can be written in kJ and MJ
+
+**Weather, sky and sea**
+- `rain` and `snow` in the world block: puddles, wet and slippery ground, snow that settles, grey skies. Roofs and glass keep them out
+- `lightning(point)`, with thunder as late as its distance
+- Clouds that drift and throw shadows on endless land
+- Waves with sharp crests, whitecaps that match measurements from ships, and light through the top of a wave. Things float on the same waves you see
+
+**Films**
+- `koalistic film` makes an MP4 with sound from a script, for trailers
+- Players can choose Pause, then "Make a film", to save or share their last seconds of play, on a phone as well
+
+**Models**
+- Pictures on models, and figures in the middle of a movement, now show in photographs
+- Models packed with meshoptimizer, models with WebP pictures, and models that ask for extras such as lamps now load
+
+**Sound**
+- Walls muffle what is behind them, and rooms and halls echo as their size and materials say
+- Crashes and explosions carry further
+
+**AI agents**
+- New guide topics: breaking, weather, assets, film and studio, a way to make a whole game step by step
+- A `film` tool, and ready-made requests: make_a_game, change_a_game and make_a_trailer
+
+**Tussock Pass**
+- A weather button, wipers, a steering wheel that turns and dials that work
+
+**Fixed**
+- On phones, the sound and pause buttons ignored taps
+- Knocks on endless land raised their dust in the wrong place
+
+Replays of games with waves from older versions won't play back the same, since the waves have a new shape.
+
 ## 0.3.0 (2026-12-29)
 
 Games can now have endless land. The new example, Tussock Pass, is a drive through mountains that never runs out.

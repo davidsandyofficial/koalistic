@@ -36,11 +36,14 @@ always "the ball stays in the world" { Ball.position.y > 0 m }
 
 - **Real materials.** `material = oak` sets the weight, grip, bounce, sound and looks. There are 40, and you can make your own.
 - **Real physics.** Stacks, ropes, hinges, cars with real tyres, wind, water, cloth. It's tested against textbook formulas.
+- **Things that break.** Say `pieces = 60`. Glass shatters, wood splits along its grain, brick comes apart in courses, and what loses its support falls.
+- **Weather and sea.** Rain that makes puddles and slippery roads, snow that settles, lightning, drifting clouds, and waves with whitecaps that your boat really floats on.
 - **Endless land.** Describe a valley in a few lines and get mountains with real-looking gullies, a road, forests and snow, for as far as you can drive. Or start from [real height data](https://davidsandyofficial.github.io/koalistic/guide.html#land).
 - **Real light.** Sun, sky, shadows, reflections and lamps in lumens, live in a browser. A photo mode traces light rays for even better pictures.
-- **Sound from physics.** Knocks, rolls and engines are worked out, not recorded. Music is written as notes.
+- **Sound from physics.** Knocks, rolls, crashes and engines are worked out, not recorded. Walls muffle them and halls echo. Music is written as notes.
 - **Online play.** Say `players 4`. There is no network code to write.
 - **Controls for every device.** Keys, mouse, touch and gamepads work without setup.
+- **Trailers.** `koalistic film` turns a script of button presses into a video with sound. Players can film their last seconds of play too, even on a phone.
 - **Mistakes caught early.** Add a speed to a position and it won't compile. You get the line, the reason and the fix.
 - **Bots that hunt for bugs.** Each bug comes back as a short replay that plays the same on any computer.
 - **Learning from video.** [Measure a real ball](https://davidsandyofficial.github.io/koalistic/measure.html), and `koalistic fit` makes yours bounce the same way.
@@ -59,6 +62,7 @@ koalistic play my-game.koala      # play it here, or on a phone on the same Wi-F
 koalistic test my-game.koala      # run the playtests
 koalistic explore my-game.koala   # send in the bots
 koalistic build my-game.koala     # pack it into one web page
+koalistic film my-game.koala      # make a trailer (this one needs Chrome or Edge)
 ```
 
 `koalistic help` lists the rest.
@@ -75,6 +79,7 @@ Agents usually write games blind. Koalistic gives them eyes, ears and hands:
 | `look` | Returns a photograph of the game at any moment, without a screen |
 | `listen` | Returns a sound, with its length, pitch and loudness in words |
 | `test`, `explore` | Playtests, and bots that try to break the game |
+| `film` | An MP4 of any moment, with sound |
 | `build` | One web page, ready to share |
 
 Connect them with the [Model Context Protocol](https://modelcontextprotocol.io/):
@@ -87,7 +92,7 @@ Connect them with the [Model Context Protocol](https://modelcontextprotocol.io/)
 }
 ```
 
-The server only reads and writes inside the folder it's started in. Without it, agents can read [llms.txt](llms.txt) and use the commands with `--json`. There's also a ready-made [skill](skills/koalistic/SKILL.md), and [AGENTS.md](AGENTS.md) has the details.
+The server only reads and writes inside the folder it's started in. Without it, agents can read [llms.txt](llms.txt) and use the commands with `--json`. For a whole game, pick the ready-made request `make_a_game`, or read [the studio steps](https://davidsandyofficial.github.io/koalistic/reference.html#making-a-whole-game-step-by-step): a brief, then seven steps that each end with a check. There's also a ready-made [skill](skills/koalistic/SKILL.md), and [AGENTS.md](AGENTS.md) has the details.
 
 ## Hunting for bugs
 
@@ -150,10 +155,12 @@ Koalistic suits small and medium games, prototypes, physics experiments and game
 
 - It's comfortable with a few hundred moving things, not a city. It uses one processor core and a browser's graphics
 - There is no visual editor
-- Solid things don't break or bend, and cloth doesn't push on them
+- Things break, but nothing dents or bends, and cloth doesn't push on solid things. About 300 loose pieces at once is a comfortable limit
+- People and animals only move the way their model was animated. They don't stumble or fall by themselves yet
 - The sun and one spotlight cast live shadows. Photo mode does every lamp
-- Compressed `.glb` files can't be read, and pictures inside models don't show in photo mode on the command line
+- `.glb` models with Draco compression or Basis pictures can't be read, and WebP pictures on a model show in the game but not in photo mode
 - Online rooms need one computer running `koalistic play`
+- Films need a browser with video tools: a new Chrome, Edge, Safari or Firefox
 - It has been tested in Chrome with software graphics. Speed on real phones varies, and it lowers its own quality to keep up
 - Bots can miss bugs, so a clean report is a good sign and not a guarantee
 
@@ -177,4 +184,4 @@ Koalistic is a project by [David Sandy](https://davidsandyofficial.com/), who ma
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). [THIRD_PARTY.md](THIRD_PARTY.md) has the one piece of code that came from elsewhere, and thanks for the ideas.

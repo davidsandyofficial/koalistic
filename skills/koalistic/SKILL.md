@@ -15,7 +15,7 @@ Koalistic needs Node.js 20 or later and nothing else.
 git clone https://github.com/davidsandyofficial/koalistic.git
 ```
 
-Below, `koalistic` stands for `node koalistic/bin/koalistic.js`. If the koalistic tool server is connected, use its tools instead: guide, check, fix, run, look, listen, test, explore and build.
+Below, `koalistic` stands for `node koalistic/bin/koalistic.js`. If the koalistic tool server is connected, use its tools instead: guide, check, fix, run, look, listen, test, explore, film and build.
 
 ## Steps
 
@@ -28,6 +28,8 @@ Below, `koalistic` stands for `node koalistic/bin/koalistic.js`. If the koalisti
 7. Hand it over with `koalistic play game.koala` (it prints an address for phones on the same network) or `koalistic build game.koala` (one web page).
 
 For driving, flying or exploring, use `landscape`: endless mountains, a road and forests from a few functions. `koalistic guide land` explains it.
+
+For a whole game rather than a quick one, follow `koalistic guide studio`: a one-page brief, then steps that each end with a check. `koalistic guide assets` says how to bring in 3D models, voices and music, and `koalistic film game.koala trailer.mp4` makes a trailer.
 
 ## Mistakes to avoid
 

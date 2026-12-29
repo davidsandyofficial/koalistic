@@ -9,20 +9,21 @@ const root = new URL('../', import.meta.url);
 const read = (name) => readFileSync(new URL(name, root), 'utf8');
 const { version } = JSON.parse(read('package.json'));
 const escaped = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-const words = (s) => s.split(/(`[^`]+`)/).map((p) => (p[0] === '`' && p.length > 1 ? `<code>${escaped(p.slice(1, -1))}</code>` : escaped(p))).join('');
+const words = (s) => s.split(/(`[^`]+`)/).map((p) => (p[0] === '`' && p.length > 1 ? `<code>${escaped(p.slice(1, -1))}</code>` : escaped(p))).join('').replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
-/** Just enough Markdown for our own guide: headings, lists, paragraphs and code. */
+/** Just enough Markdown for our own guide: headings, lists, tables, paragraphs and code. */
 export function toHtml(text) {
   const out = [];
-  let list = false;
+  let list = null;
   const lines = text.split('\n');
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    const item = /^(?:- |\d+\. )(.*)/.exec(line);
-    if (list && !item) {
-      out.push('</ul>');
-      list = false;
+    const item = /^(- |\d+\. )(.*)/.exec(line);
+    const kind = item && (item[1] === '- ' ? 'ul' : 'ol');
+    if (list && kind !== list) {
+      out.push(`</${list}>`);
+      list = null;
     }
     if (line.startsWith('```')) {
       const from = i + 1;
@@ -30,12 +31,18 @@ export function toHtml(text) {
       out.push(`<pre>${escaped(lines.slice(from, i).join('\n'))}</pre>`);
     } else if (line.startsWith('## ')) out.push(`<h2 id="${slug(line.slice(3))}">${words(line.slice(3))}</h2>`);
     else if (item) {
-      if (!list) out.push('<ul>');
-      list = true;
-      out.push(`<li>${words(item[1])}</li>`);
+      if (!list) out.push(`<${kind}>`);
+      list = kind;
+      out.push(`<li>${words(item[2])}</li>`);
+    } else if (line.startsWith('|')) {
+      const rows = [];
+      for (; lines[i]?.startsWith('|'); i++) rows.push(lines[i].slice(1, -1).split('|').map((c) => c.trim()));
+      i--;
+      const row = (cells, tag) => `<tr>${cells.map((c) => `<${tag}>${words(c)}</${tag}>`).join('')}</tr>`;
+      out.push(`<div class="scroll"><table><thead>${row(rows[0], 'th')}</thead><tbody>${rows.slice(2).map((r) => row(r, 'td')).join('')}</tbody></table></div>`);
     } else if (line.trim()) out.push(`<p>${words(line)}</p>`);
   }
-  if (list) out.push('</ul>');
+  if (list) out.push(`</${list}>`);
   return out.join('\n');
 }
 

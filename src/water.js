@@ -75,6 +75,8 @@ export function seaAt(waves, x, z, t) {
   return { y, sx: (zz * gx - xz * gz) * k, sz: (xx * gz - xz * gx) * k, fold: 1 - d };
 }
 
+// Only pictures use the two functions below, so they don't have to give the same bits everywhere.
+
 /**
  * Where waves break. The share of the sea that is white for a wind was measured from ships:
  * 3.84e-6 U^3.41 (Monahan and O'Muircheartaigh, 1980). Water breaks where it is squeezed the most,

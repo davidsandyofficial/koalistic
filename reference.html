@@ -35,7 +35,7 @@
 </header>
 <main class="wrap guide">
 <h1>Koalistic reference</h1>
-<p>Everything in version 0.3.0, written from the same tables the compiler uses. New here? Start with the <a href="guide.html">guide</a>. Working with a coding agent? Give it <a href="llms.txt">llms.txt</a>, which is this page as plain text.</p>
+<p>Everything in version 0.4.0, written from the same tables the compiler uses. New here? Start with the <a href="guide.html">guide</a>. Working with a coding agent? Give it <a href="llms.txt">llms.txt</a>, which is this page as plain text.</p>
 <ul class="toc">
   <li><a href="#rules-of-the-language">Rules of the language</a></li>
   <li><a href="#sections">Sections</a></li>
@@ -366,12 +366,7 @@ world {
 
 <h2 id="models-voices-and-music-from-elsewhere">Models, voices and music from elsewhere</h2>
 <p>Most things can be built from shapes, materials and sound layers, and stay tiny. When you need something made elsewhere, put the file next to the game and name it.</p>
-<p>| You want | Write | Files |</p>
-<p>|---|---|---|</p>
-<p>| a 3D model | <code>shape = model("fox.glb", 0.6 m)</code> in a body, or <code>place(model("lamp.glb", 1 m), steel, at)</code> in view | .glb (glTF 2.0), with its pictures, bones and movements; plain or packed with meshoptimizer |</p>
-<p>| a movement stored in a model | <code>animate(Fox, "Run", time)</code> in view | inside the .glb |</p>
-<p>| a voice, a sound or a song | <code>sound Hello { file("hello.mp3") }</code>, then <code>play(Hello)</code> | .mp3, .wav, .ogg, .m4a |</p>
-<p>| real mountains | <code>survey("valley.land", x, z)</code> | made by <code>koalistic survey</code> from height data |</p>
+<div class="scroll"><table><thead><tr><th>You want</th><th>Write</th><th>Files</th></tr></thead><tbody><tr><td>a 3D model</td><td><code>shape = model("fox.glb", 0.6 m)</code> in a body, or <code>place(model("lamp.glb", 1 m), steel, at)</code> in view</td><td>.glb (glTF 2.0), with its pictures, bones and movements; plain or packed with meshoptimizer</td></tr><tr><td>a movement stored in a model</td><td><code>animate(Fox, "Run", time)</code> in view</td><td>inside the .glb</td></tr><tr><td>a voice, a sound or a song</td><td><code>sound Hello { file("hello.mp3") }</code>, then <code>play(Hello)</code></td><td>.mp3, .wav, .ogg, .m4a</td></tr><tr><td>real mountains</td><td><code>survey("valley.land", x, z)</code></td><td>made by <code>koalistic survey</code> from height data</td></tr></tbody></table></div>
 <p>Free tools that make such files. They run on your own computer, and most want a strong graphics card. Licences change, so read them again before you sell anything.</p>
 <ul>
 <li>Models from a picture: TRELLIS and TRELLIS.2 by Microsoft (MIT) save .glb. Their WebP pictures show in the game but not in photographs, so for <code>look</code> save without WebP.</li>
@@ -396,16 +391,16 @@ world {
 
 <h2 id="making-a-whole-game-step-by-step">Making a whole game, step by step</h2>
 <p>This is a way of working for one agent, or for several that share the work. Each step ends with a check that a tool does, not an opinion.</p>
-<ul>
-<li>**Brief.** Ask the person at most four questions, each with a usual answer: what you do in the game, how it should feel, how it looks, and how it ends. Write one page, <code>BRIEF.md</code>: their own words, the first minute of play, what makes it hard, the features, and what is left for later. Don't build what isn't in it.</li>
-<li>**Greybox.** Bodies, controls and camera only, in plain shapes. Check: <code>check</code> is clean, <code>run</code> shows that each control does what the brief says, and <code>look</code> shows the player and where to go.</li>
-<li>**Rules.** Winning, losing and starting again. Check: a <code>goal</code> for winning, an <code>always</code> for what must never happen, a <code>playtest</code> for each control, then <code>test</code> and <code>explore</code>. A goal no bot reaches is probably impossible.</li>
-<li>**World.** Real materials, light, land, weather. Check: <code>look</code> from the game's own camera at the start, the middle and the end. The thing to do next has to stand out.</li>
-<li>**Sound.** What touches already sounds. Add engines, music and signals. Check: <code>listen</code> to each one.</li>
-<li>**Feel.** Change one number at a time, and <code>run</code> the same script before and after. Use <code>tune</code> for numbers that should match a measurement.</li>
-<li>**Try it as a stranger.** <code>play</code> it on a phone. Can someone tell within ten seconds what to do?</li>
-<li>**Hand over.** <code>build</code> it, <code>film</code> a trailer, and write a short note: each line of the brief marked done, missing or changed; what the bots found; and "not yet played by a person", until one has.</li>
-</ul>
+<ol>
+<li><strong>Brief.</strong> Ask the person at most four questions, each with a usual answer: what you do in the game, how it should feel, how it looks, and how it ends. Write one page, <code>BRIEF.md</code>: their own words, the first minute of play, what makes it hard, the features, and what is left for later. Don't build what isn't in it.</li>
+<li><strong>Greybox.</strong> Bodies, controls and camera only, in plain shapes. Check: <code>check</code> is clean, <code>run</code> shows that each control does what the brief says, and <code>look</code> shows the player and where to go.</li>
+<li><strong>Rules.</strong> Winning, losing and starting again. Check: a <code>goal</code> for winning, an <code>always</code> for what must never happen, a <code>playtest</code> for each control, then <code>test</code> and <code>explore</code>. A goal no bot reaches is probably impossible.</li>
+<li><strong>World.</strong> Real materials, light, land, weather. Check: <code>look</code> from the game's own camera at the start, the middle and the end. The thing to do next has to stand out.</li>
+<li><strong>Sound.</strong> What touches already sounds. Add engines, music and signals. Check: <code>listen</code> to each one.</li>
+<li><strong>Feel.</strong> Change one number at a time, and <code>run</code> the same script before and after. Use <code>tune</code> for numbers that should match a measurement.</li>
+<li><strong>Try it as a stranger.</strong> <code>play</code> it on a phone. Can someone tell within ten seconds what to do?</li>
+<li><strong>Hand over.</strong> <code>build</code> it, <code>film</code> a trailer, and write a short note: each line of the brief marked done, missing or changed; what the bots found; and "not yet played by a person", until one has.</li>
+</ol>
 <p>With several agents, split it by block, so that they don't write over each other: a director keeps <code>BRIEF.md</code> and says when a step is done; a designer owns <code>state</code>, <code>tick</code> and the rules; a builder owns <code>body</code>, <code>joint</code> and <code>world</code>; an artist owns <code>view</code>, <code>hud</code> and models; someone owns <code>sound</code> and <code>music</code>; and a tester owns the playtests, runs <code>explore</code>, and is never the one who wrote the code. Only one of them edits the file at a time. After each change run <code>test</code>, and go back if something that worked has stopped working.</p>
 
 <h2 id="maths">Maths</h2>

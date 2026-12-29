@@ -35,7 +35,7 @@
       "programmingLanguage": "JavaScript",
       "runtimePlatform": "Node.js 20 or later, and modern web browsers",
       "license": "https://opensource.org/license/mit",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "dateModified": "2026-12-29",
       "isAccessibleForFree": true,
       "keywords": "game programming language, game engine, 3D physics, WebGL 2, AI agents, Model Context Protocol, units of measure",
@@ -97,6 +97,30 @@
           "acceptedAnswer": {
             "@type": "Answer",
             "text": "They are worked out from physics. When oak hits steel, Koalistic uses the stiffness, size and ringing of both to make the knock, so there are no sound files to find. Music is written as notes in the game file, and you can add your own recordings too."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can I bring in 3D models, voices and music?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. Put a .glb model or an .mp3, .wav, .ogg or .m4a recording next to the game and name it. Models keep their pictures, bones and movements. The reference lists free tools that make them, with their licences."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can I make a trailer of my game?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. In a game, press Pause and then Make a film, and your last seconds of play become a video with sound to save or share. The koalistic film command makes one from a script. Every picture is drawn at full quality however slow the device is."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can things break?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. Give a body a number of pieces and it can break: glass shatters, wood splits along its grain and brick comes apart in courses. How hard that is comes from the measured toughness of the material. What loses its support falls, so a house can come down one corner at a time."
           }
         },
         {
@@ -180,8 +204,14 @@
     <li>
       <a class="shot" href="play.html?game=tussock-pass"><img src="assets/pictures/pass.webp" width="880" height="495" loading="lazy" alt="Tussock Pass: a red classic car stops on a mountain road"></a>
       <h3>Tussock Pass</h3>
-      <p>Drive a classic car through mountains that never end. Sit back and let it cruise, or take the wheel.</p>
+      <p>Drive a classic car through mountains that never end. Sit back and let it cruise, or take the wheel, and bring on the rain or snow.</p>
       <p class="go"><a href="play.html?game=tussock-pass">Play Tussock Pass</a><a href="https://github.com/davidsandyofficial/koalistic/blob/main/examples/tussock-pass.koala">Read its code</a></p>
+    </li>
+    <li>
+      <a class="shot" href="play.html?game=wrecking-day"><img src="assets/pictures/wreck.webp" width="880" height="495" loading="lazy" alt="Wrecking Day: a cannonball goes through the wall of a brick house"></a>
+      <h3>Wrecking Day</h3>
+      <p>A brick house, eight cannonballs and two sticks of dynamite. Every brick is real enough to fall.</p>
+      <p class="go"><a href="play.html?game=wrecking-day">Play Wrecking Day</a><a href="https://github.com/davidsandyofficial/koalistic/blob/main/examples/wrecking-day.koala">Read its code</a></p>
     </li>
     <li>
       <a class="shot" href="play.html?game=outback-rally"><img src="assets/pictures/gate.webp" width="880" height="495" loading="lazy" alt="Outback Rally: drive a lap around a waterhole"></a>
@@ -304,6 +334,7 @@
       <li><strong>Errors that carry the fix.</strong> Most come with an exact edit, and <code>fix</code> applies the safe ones.</li>
       <li><strong>Eyes and ears.</strong> <code>look</code> returns a ray-traced photograph, and <code>listen</code> returns the sound with its pitch and length. Neither needs a screen or a graphics card.</li>
       <li><strong>Hands.</strong> <code>run</code> plays a script of button presses and reports any values you ask for.</li>
+      <li><strong>A camera.</strong> <code>film</code> turns a script into a video with sound, for a trailer.</li>
       <li><strong>An honest test.</strong> <code>explore</code> sends in bots, so an agent can check its own work.</li>
     </ul>
     <div>
@@ -370,7 +401,9 @@ koalistic play game.koala
 # send in the bots
 koalistic explore game.koala
 # pack it into one web page
-koalistic build game.koala</pre>
+koalistic build game.koala
+# make a trailer
+koalistic film game.koala</pre>
   <p><code>play</code> shows an address you can open on any phone on the same Wi-Fi, and the game reloads when you save. The <a href="guide.html">guide</a> teaches the language step by step, and the <a href="reference.html">reference</a> lists everything.</p>
 </section>
 
@@ -380,6 +413,9 @@ koalistic build game.koala</pre>
   <details><summary>Is it a replacement for Unity or Unreal Engine?</summary><p>No. Koalistic suits small and medium games, prototypes, physics experiments and games written with AI agents. It runs in a web browser. It draws endless countryside and is comfortable with a few hundred moving things, but not a whole city. It has no visual editor, and models come from other programs as .glb files.</p></details>
   <details><summary>How realistic are the graphics?</summary><p>Light is measured in real units and materials follow the same rules as in modern engines, with sun, sky, shadows, reflections, forests, mountains, water, depth of field and more. A photo mode traces light rays for even better pictures. The live version trades some of that for speed, and lowers its own quality on slow phones.</p></details>
   <details><summary>Where do the sounds come from?</summary><p>They are worked out from physics. When oak hits steel, Koalistic uses the stiffness, size and ringing of both to make the knock, so there are no sound files to find. Music is written as notes in the game file, and you can add your own recordings too.</p></details>
+  <details><summary>Can I bring in 3D models, voices and music?</summary><p>Yes. Put a .glb model or an .mp3, .wav, .ogg or .m4a recording next to the game and name it. Models keep their pictures, bones and movements. The reference lists free tools that make them, with their licences.</p></details>
+  <details><summary>Can I make a trailer of my game?</summary><p>Yes. In a game, press Pause and then Make a film, and your last seconds of play become a video with sound to save or share. The <code>koalistic film</code> command makes one from a script. Every picture is drawn at full quality however slow the device is.</p></details>
+  <details><summary>Can things break?</summary><p>Yes. Give a body a number of pieces and it can break: glass shatters, wood splits along its grain and brick comes apart in courses. How hard that is comes from the measured toughness of the material. What loses its support falls, so a house can come down one corner at a time.</p></details>
   <details><summary>How does online play work?</summary><p>Say <code>players 4</code>, and each input belongs to a player. Every player's device runs the same game and only the button presses travel, with guesses that are corrected when the real presses arrive. Running <code>koalistic play</code> hosts the rooms, so one computer with the game on it is enough.</p></details>
   <details><summary>Can an AI agent write it?</summary><p>Yes, that is one of its main jobs. The whole language fits in one text file, <a href="llms.txt">llms.txt</a>. A built-in tool server lets agents check, fix, play, photograph, listen to and test a game without a screen, using the Model Context Protocol.</p></details>
   <details><summary>How do the bots find bugs?</summary><p>You write rules that must always be true, such as staying on the map. Bots play with different habits and carry on from unusual situations. When a rule breaks, Koalistic shortens the run to the fewest inputs that still cause the bug.</p></details>

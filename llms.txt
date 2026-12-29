@@ -1,6 +1,6 @@
 # Koalistic
 
-> Koalistic is a free, open-source game programming language and engine, made to be written by people and by AI agents. One small text file gives you a 3D game with real physics, real materials, natural light, sound made from physics, and online play. It checks physical units, replays every run exactly, and sends bots to find bugs. Version 0.3.0, MIT license, by David Sandy.
+> Koalistic is a free, open-source game programming language and engine, made to be written by people and by AI agents. One small text file gives you a 3D game with real physics, real materials, natural light, sound made from physics, and online play. It checks physical units, replays every run exactly, and sends bots to find bugs. Version 0.4.0, MIT license, by David Sandy.
 
 - Website and playground: https://davidsandyofficial.github.io/koalistic/
 - Guide: https://davidsandyofficial.github.io/koalistic/guide.html

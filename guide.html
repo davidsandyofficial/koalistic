@@ -49,10 +49,13 @@
   <li><a href="#bots">Bots and replays</a></li>
   <li><a href="#online">Playing together</a></li>
   <li><a href="#flat">2D games</a></li>
-  <li><a href="#models">Your own models</a></li>
+  <li><a href="#breaking">Things that break</a></li>
+  <li><a href="#weather">Weather and sea</a></li>
+  <li><a href="#models">Your own models and recordings</a></li>
   <li><a href="#fit">Learning from a video</a></li>
   <li><a href="#agents">Working with an AI agent</a></li>
   <li><a href="#share">Sharing your game</a></li>
+  <li><a href="#films">Making a trailer</a></li>
   <li><a href="#limits">What it can't do</a></li>
 </ul>
 
@@ -260,10 +263,26 @@ scatter("stone", 4 m)</pre>
 <p>Add a function such as <code>forest</code> as a third value to say where they grow. <code>land_height(x, z)</code> tells you how high the ground is. <a href="play.html?game=tussock-pass">Tussock Pass</a> is a whole drive made this way.</p>
 <p>You can start from a real place too. Get a height file, which many countries give away, and pack it: <code>koalistic survey valley.tif --credit "who measured it"</code>. Then write <code>survey("valley.land", x, z)</code> inside <code>hills</code>.</p>
 
-<h2 id="models">Your own models</h2>
+<h2 id="breaking">Things that break</h2>
+<p>Say how many <code>pieces</code> a body has, and it can break. The material decides how: glass shatters, wood splits along its grain, brick comes apart in courses. How hard that is comes from how tough the real thing is.</p>
+<pre data-in="top">body Wall {
+  shape = box(4 m, 2 m, 0.2 m)
+  material = brick
+  pieces = 60
+  position = vec3(0 m, 1 m, -6 m)
+}</pre>
+<p>A heavy enough hit does it. In <code>tick</code>, <code>smash(Wall, point, 40 kJ)</code> and <code>blast(point, 600 kJ)</code> do too. <code>broken(Wall)</code> says how much has come away, and <code>Wall.active = true</code> builds it up again. A house can be several bodies that stand on each other: take away a corner, and what it held up comes down. <a href="play.html?game=wrecking-day">Wrecking Day</a> is a whole game about that.</p>
+
+<h2 id="weather">Weather and sea</h2>
+<pre data-in="top">world { rain = 0.7; wind = vec3(8 m/s, 0, 2 m/s); water = -1 m; waves = 1.2 m }</pre>
+<p><code>rain</code> and <code>snow</code> go from 0 to 1, and can follow a value in <code>state</code>. Rain makes puddles, greys the sky and makes roads slippery. Snow settles on whatever faces up. Roofs and glass keep both out. <code>lightning(point)</code> in <code>tick</code> brings a flash, and thunder as late as it is far away.</p>
+<p>Boats float on the same waves you see. The stronger the wind, the more of the sea turns white, by as much as sailors have measured.</p>
+
+<h2 id="models">Your own models and recordings</h2>
 <p>Any program that saves <code>.glb</code> files works, such as Blender. Put the file next to your game and say how tall it is:</p>
 <pre data-in="top">body Fox { shape = model("fox.glb", 0.8 m); material = leather; position = vec3(0, 1 m, 3 m) }</pre>
-<p>In <code>view</code>, <code>animate(Fox, "Run", time)</code> plays one of its movements. Colours, pictures and bones all come along. Windows are see-through, and a colour in <code>place</code> repaints the parts whose material is called paint. Save the file without compression.</p>
+<p>In <code>view</code>, <code>animate(Fox, "Run", time)</code> plays one of its movements. Colours, pictures and bones all come along. Windows are see-through, and a colour in <code>place</code> repaints the parts whose material is called paint. Leave Draco compression off when you save it; meshoptimizer packing is fine.</p>
+<p>Recordings work the same way: <code>sound Hello { file("hello.mp3") }</code>, then <code>play(Hello)</code>. The reference lists <a href="reference.html#models-voices-and-music-from-elsewhere">free tools</a> that make models from photos, voices from text and songs, with their licences.</p>
 
 <h2 id="fit">Learning from a video</h2>
 <p>Mark a number with <code>tune</code>, give it a range, and say what it should match. <a href="measure.html">Measure a video</a> to get the file, then run <code>koalistic fit game.koala --write</code>:</p>
@@ -277,16 +296,21 @@ match "slide.csv" { distance = Hero.position.z }</pre>
 koalistic look game.koala shot.png --at 2</pre>
 
 <h2 id="share">Sharing your game</h2>
-<p><code>koalistic build game.koala</code> packs the game and its engine into one web page of about 500 KB, plus your models. Open it, send it, or put it on any website. It works offline.</p>
+<p><code>koalistic build game.koala</code> packs the game and its engine into one web page of about 650 KB, plus your models. Open it, send it, or put it on any website. It works offline.</p>
+
+<h2 id="films">Making a trailer</h2>
+<p>In any game, press the pause button and choose <strong>Make a film</strong>. Your last seconds of play become a video with sound, to save or share. Every picture gets the time it needs, so it's smooth even when the game wasn't.</p>
+<p>From the command line, a script of button presses does the playing: <code>koalistic film game.koala trailer.mp4 --time 10 --inputs '[{"for":2,"move":[0,1]},{"for":8,"jump":true}]'</code>. Add <code>--size 1080x1920</code> for a tall one. It uses Chrome, Edge or Chromium behind the scenes.</p>
 
 <h2 id="limits">What it can't do</h2>
 <ul>
   <li>Draw a whole city. A few hundred moving things is comfortable, and resting ones cost almost nothing.</li>
   <li>Fork a road, or loop it back on itself. Roads follow <code>z</code>.</li>
   <li>Bump into scattered trees and stones. They are for looks; declare a body for ones you can hit.</li>
-  <li>Break or bend solid things, or let cloth push on bodies.</li>
+  <li>Dent or bend things, or let cloth push on bodies. Things can break, with about 300 loose pieces at once.</li>
+  <li>Make people stumble or fall by themselves. Figures move the way their model was animated.</li>
   <li>Cast live shadows from every lamp. The sun and one spotlight do. Photo mode does them all.</li>
-  <li>Read compressed .glb files.</li>
+  <li>Read .glb files with Draco compression or Basis pictures.</li>
   <li>Host online rooms by itself. One computer has to run <code>koalistic play</code>.</li>
 </ul>
 </main>

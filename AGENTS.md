@@ -18,6 +18,7 @@ Koalistic is a language and engine for 2D and 3D games. A game is one `.koala` t
 | hear a sound, or get it described | `koalistic listen game.koala Ping ping.wav --json` |
 | run playtests | `koalistic test game.koala` |
 | let bots hunt for bugs | `koalistic explore game.koala --save bugs` |
+| make a trailer | `koalistic film game.koala trailer.mp4 --time 10 --inputs '[...]'` |
 | hand it over | `koalistic play game.koala` for a phone or computer, `koalistic build game.koala` for one web page |
 
 Look early and look often. A camera facing the wrong way, or a thing inside the floor, is obvious in a picture and invisible in code.
@@ -29,7 +30,7 @@ Exit codes: 0 is good, 1 means a problem in the game, 2 means a problem with the
 - There are no dependencies, and there must not be any. Node.js 20 or later.
 - `npm test` runs everything. `npm run bench` runs the planted-bug comparison. `npm run docs` rewrites `llms.txt` and `reference.html`; run it after changing `src/reference.js`, `src/materials.js`, `src/guide.js` or the version.
 - Write a failing test first.
-- Anything that affects the game's state must give the same bits on every computer. In `maths`, `land`, `world`, `physics`, `collide`, `shapes`, `water`, `cloth`, `paths` and `runtime`, use only `+ - * /`, `Math.sqrt`, and the functions in `src/maths.js`. Never `**`, `Math.sin` or `Math.hypot` there. Pictures and sound may use anything.
+- Anything that affects the game's state must give the same bits on every computer. In `maths`, `land`, `world`, `physics`, `collide`, `shapes`, `shatter`, `breaking`, `water`, `cloth`, `paths` and `runtime`, use only `+ - * /`, `Math.sqrt`, and the functions in `src/maths.js`. Never `**`, `Math.sin` or `Math.hypot` there. Pictures and sound may use anything, and so may `whitecaps` and `foamAt` in `water`.
 - `src/reference.js` is the single list of functions. The checker, the docs and the tool server all read it.
 - `src/land.js` and `src/glsl.js` hold the same sums, one for physics and one for the graphics card. Change both together, or cars will float above the road.
 - `src/scene.js` turns a game into plain data. The live renderer, photo mode and the agent tools all start from it, so they always agree.
