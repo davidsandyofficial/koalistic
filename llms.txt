@@ -1,0 +1,110 @@
+# Koalistic
+
+> Koalistic is a small, open-source game programming language with physical units, exact replay, and bots that playtest a game and return the shortest replay of each bug. Version 0.1.0, MIT license, by David Sandy. It targets small 2D games, prototypes and game physics. It has no 3D renderer, sound, networking or asset pipeline.
+
+- Website and playground: https://davidsandyofficial.github.io/koalistic/
+- Guide: https://davidsandyofficial.github.io/koalistic/guide.html
+- Source: https://github.com/davidsandyofficial/koalistic
+- Author: https://davidsandyofficial.com/
+
+This file describes the whole language, so a coding agent can write it without other sources.
+
+## Workflow
+
+Files end in `.koala`. From a clone of the repository, with Node.js 20 or later:
+
+- `node bin/koalistic.js check game.koala --json` lists mistakes with line, column, code and a suggested fix
+- `node bin/koalistic.js test game.koala --json` also runs the playtests
+- `node bin/koalistic.js explore game.koala --json` sends in bots to break the rules
+- `node bin/koalistic.js replay game.koala bug.replay.json --json` plays a saved bug again
+
+Exit codes: 0 all good, 1 a problem in the game, 2 a problem with the command.
+
+## A complete game
+
+```koala
+game "Crate Hop" ship
+
+rate 60 Hz
+input { left, right, jump }
+
+const GRAVITY = 24 m/s^2
+const RUN = 6 m/s
+
+state {
+  pos = vec2(0 m, 0 m)
+  vy = 0 m/s
+  grounded = true
+  coins: num = 0
+}
+
+entity Coin[3] {
+  x = 3 m + index * 2 m
+  taken = false
+}
+
+fn reached(a: m, b: m) -> bool {
+  return abs(a - b) < 0.5 m
+}
+
+tick {
+  let way = (if right then 1 else 0) - (if left then 1 else 0)
+  pos.x = clamp(pos.x + way * RUN * dt, -10 m, 10 m)
+  if jump.pressed and grounded { vy = 9 m/s }
+  vy -= GRAVITY * dt
+  pos.y += vy * dt
+  grounded = pos.y <= 0 m
+  if grounded {
+    pos.y = 0 m
+    vy = 0 m/s
+  }
+  for c in Coin {
+    if not c.taken and reached(pos.x, c.x) {
+      c.taken = true
+      coins += 1
+    }
+  }
+}
+
+draw {
+  camera(0 m, 3 m, 22 m)
+  background("#dcefe3")
+  box(0 m, -0.5 m, 40 m, 1 m, "#6b8f71")
+  for c in Coin { if not c.taken { circle(c.x, 0.5 m, 0.25 m, "#e9b44c") } }
+  circle(pos.x, pos.y + 0.4 m, 0.4 m, "#6c757d")
+  label(0 m, 7 m, "Coins", coins)
+}
+
+always "on the map" { abs(pos.x) <= 10 m and pos.y >= 0 m }
+always "coins add up" { coins == (count c in Coin: c.taken) }
+goal "every coin" { all c in Coin: c.taken }
+
+playtest "running right collects coins" {
+  hold right for 2 s
+  expect coins == 3
+}
+
+explore { bots 200; time 20 s }
+```
+
+## Rules of the language
+
+- Sections: `game "Name" sketch|ship`, `rate 60 Hz`, `input { }`, `const NAME = value`, `state { }`, `entity Name[count] { }`, `fn name(a: type) -> type { }`, `tick { }`, `draw { }`, `always "label" { condition }`, `goal "label" { condition }`, `playtest "label" { steps }`, `explore { bots n; time t }`.
+- One statement per line, or separate them with `;`. Comments start with `//`.
+- Units follow a number: `3 m`, `9.81 m/s^2`, `60 kN/m`, `45 deg`. No spaces inside a compound unit. Units: m cm mm km ft inch kg g s ms h Hz N kN J W Pa px rad deg.
+- `+ - < > ==` and assignment need matching units. `*` and `/` combine units. A plain `0` fits any unit. Angles are plain numbers, but a literal in sin, cos or tan needs `deg` or `rad`.
+- Names cannot be units (`m`, `g`, `s`, `h`, `N`, `J`, `W`, ...), built-ins or keywords. Names cannot be reused.
+- Types: a unit such as `m/s`, or `num`, `bool`, `vec2 m`, `vec3 m/s`.
+- Statements: `let x = v` (fixed), `var x = v` (can change), `x = v`, `+= -= *= /=`, `if c { } else if d { } else { }`, `for c in Entity { }`, `for i in 0..10 { }`, `return v`. There is no `while`, and no recursion.
+- Expressions: `and or not`, `if c then a else b`, `x^2` (whole powers), `all c in E: cond`, `any c in E: cond`, `count c in E: cond`, `Entity[0].field`, `c.index`, `v.x`.
+- An input is true while held. `jump.pressed` is true on the first tick of a press. Inputs can be read in `tick` and `draw` only.
+- Only `tick` can change state. `draw`, `fn`, `always` and `goal` cannot. `random(lo, hi)` works only in `tick` and starting values.
+- Built-in values: `dt` (length of one tick), `time` (seconds so far), `PI`.
+- Built-in functions: abs min max clamp sign floor ceil round sqrt sin cos tan atan2 lerp mod random vec2 vec3 length normalize dot cross distance.
+- Drawing, in metres with y up: `camera(x, y, width)`, `background(color)`, `circle(x, y, r, color)`, `box(x, y, w, h, color)` centred, `line(x1, y1, x2, y2, thickness, color)`, `label(x, y, text or values...)`.
+- Playtest steps: `run 1 s`, `hold right, jump for 0.5 s`, `set x = 3 m`, `expect cond`, `expect cond within 2 s`.
+- `sketch` turns unit mistakes into warnings. `ship` makes them errors and needs at least one `always` or `playtest`.
+
+## Error codes
+
+K001 syntax or unknown unit. K101 unknown name. K102 name used twice. K103 reserved name. K104 entity index too high. K201 units don't match. K202 wrong kind of value. K203 angle without a unit. K301 changing something that can't change here. K302 recursion. K303 not allowed in this block. K401 ship mode without a rule or playtest.

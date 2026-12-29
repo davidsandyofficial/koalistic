@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+message: If you use Koalistic, please cite it like this.
+title: "Koalistic: a game programming language that playtests your game"
+type: software
+authors:
+  - family-names: Sandy
+    given-names: David
+    website: https://davidsandyofficial.com
+version: 0.1.0
+date-released: 2026-12-28
+license: MIT
+repository-code: https://github.com/davidsandyofficial/koalistic
+url: https://davidsandyofficial.github.io/koalistic/
+keywords:
+  - programming language
+  - game development
+  - units of measure
+  - automated playtesting
+  - deterministic simulation

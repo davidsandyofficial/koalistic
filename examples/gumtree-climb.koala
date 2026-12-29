@@ -1,0 +1,90 @@
+// A small platform game. Climb the branches and reach the leaves.
+game "Gumtree Climb" ship
+
+input { left, right, jump }
+
+const GRAVITY = 24 m/s^2
+const RUN = 6 m/s
+const JUMP = 11 m/s
+const HALF = 0.4 m          // half the size of the climber
+const EDGE = 8 m
+
+state {
+  x = -6 m
+  y = 0.4 m
+  vx = 0 m/s
+  vy = 0 m/s
+  grounded = true
+  won = false
+}
+
+entity Branch[5] {
+  x = if index == 0 then -3 m else if index == 1 then 2 m else if index == 2 then 5.5 m else if index == 3 then 1 m else -4 m
+  y = 1.6 m + index * 1.9 m
+  half = 1.5 m
+}
+
+fn approach(now: m/s, target: m/s, step: m/s) -> m/s {
+  if now < target { return min(now + step, target) }
+  return max(now - step, target)
+}
+
+tick {
+  let want = (if right then RUN else 0 m/s) - (if left then RUN else 0 m/s)
+  vx = approach(vx, want, 60 m/s^2 * dt)
+
+  if jump.pressed and grounded { vy = JUMP }
+  vy = max(vy - GRAVITY * dt, -20 m/s)
+
+  let old_y = y
+  x = clamp(x + vx * dt, -EDGE + HALF, EDGE - HALF)
+  y += vy * dt
+  grounded = false
+
+  if y <= HALF {
+    y = HALF
+    vy = 0 m/s
+    grounded = true
+  }
+  for b in Branch {
+    let top = b.y + HALF
+    let over = abs(x - b.x) < b.half + HALF
+    if over and vy <= 0 m/s and old_y >= top and y <= top {
+      y = top
+      vy = 0 m/s
+      grounded = true
+    }
+  }
+  if distance(vec2(x, y), vec2(-4 m, 10.4 m)) < 1.2 m { won = true }
+}
+
+draw {
+  camera(0 m, 6 m, 23 m)
+  background("#dcefe3")
+  box(0 m, -0.5 m, 40 m, 1 m, "#6b8f71")
+  box(8.35 m, 6 m, 0.7 m, 14 m, "#a98467")
+  for b in Branch { box(b.x, b.y - 0.15 m, b.half * 2, 0.3 m, "#7f5539") }
+  circle(-4 m, 10.6 m, 0.6 m, if won then "#ffd166" else "#2d6a4f")
+  box(x, y, HALF * 2, HALF * 2, "#6c757d")
+  circle(x - 0.35 m, y + 0.45 m, 0.2 m, "#495057")
+  circle(x + 0.35 m, y + 0.45 m, 0.2 m, "#495057")
+  if won { label(1.5 m, 11.8 m, "You found the leaves!") }
+}
+
+always "inside the map" { abs(x) <= EDGE and y >= 0 m and y < 20 m }
+always "never faster than the speed limit" { abs(vx) <= RUN and vy >= -20 m/s }
+
+goal "reach the first branch" { grounded and y > 1.9 m }
+goal "reach the leaves" { won }
+
+playtest "a jump clears the first branch" {
+  hold jump for 0.1 s
+  expect y > 2 m within 1 s
+}
+
+playtest "walking into the wall stops at the wall" {
+  hold right for 5 s
+  expect x == EDGE - HALF
+}
+
+explore { bots 300; time 60 s }

@@ -1,0 +1,42 @@
+// The smallest interesting game: a ball you can kick.
+game "Bounce" ship
+
+input { kick }
+
+const GRAVITY = 9.81 m/s^2
+const RADIUS = 30 cm        // centimetres and metres mix safely
+
+state {
+  y = 4 m
+  vy = 0 m/s
+}
+
+tick {
+  if kick.pressed { vy = 7 m/s }
+  vy -= GRAVITY * dt        // leave out dt and this will not compile
+  y += vy * dt
+  if y < RADIUS {
+    y = RADIUS
+    vy = -vy * 0.7
+  }
+}
+
+draw {
+  camera(0 m, 3 m, 12 m)
+  background("#10231c")
+  box(0 m, -0.5 m, 40 m, 1 m, "#2f5d46")
+  circle(0 m, y, RADIUS, "#f4b860")
+}
+
+always "stays above the floor" { y >= RADIUS }
+
+playtest "settles down" {
+  run 12 s
+  expect abs(vy) < 0.5 m/s
+}
+
+playtest "a kick lifts it" {
+  run 12 s
+  hold kick for 0.1 s
+  expect y > 2 m within 1 s
+}

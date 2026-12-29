@@ -1,0 +1,35 @@
+// This game has a real bug on purpose.
+// Send in the bots and watch them find it.
+game "Leaky Wall" ship
+
+input { right, boost }
+
+state {
+  x = 0 m
+  vx = 0 m/s
+}
+
+tick {
+  if right { vx += 20 m/s^2 * dt } else { vx = 0 m/s }
+  let speed = if boost then vx * 6 else vx
+  x += speed * dt
+
+  // The wall is only 20 cm thick, so one
+  // fast tick can jump right over it.
+  // To fix it, remove "and x < 10 m".
+  if x > 9.8 m and x < 10 m { x = 9.8 m }
+}
+
+draw {
+  camera(6 m, 3 m, 16 m)
+  background("#fdf6e3")
+  box(6 m, -0.5 m, 40 m, 1 m, "#c9b79c")
+  box(10 m, 2 m, 0.2 m, 4 m, "#bc4749")
+  circle(x, 0.4 m, 0.4 m, if x > 10 m then "#bc4749" else "#386641")
+}
+
+always "stays behind the wall" { x <= 10 m }
+
+goal "touch the wall" { x >= 9.8 m }
+
+explore { bots 100; time 10 s }

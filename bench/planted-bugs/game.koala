@@ -1,0 +1,50 @@
+game "Planted Bugs" ship
+
+input { left, right, jump }
+
+const GRAVITY = 24 m/s^2
+const RUN = 6 m/s
+const JUMP = 11 m/s
+
+state {
+  x = 0 m
+  y = 0 m
+  vy = 0 m/s
+  pull = 0 m/s
+  grounded = true
+  taken = false
+  score = 0
+  flag = 0 m
+}
+
+fn steps(n: num) -> num { return n + 1 }
+
+tick {
+  let way = (if right then 1 else 0) - (if left then 1 else 0)
+  x += way * RUN * dt
+  if x > 10 m { x = 10 m }
+  if x < -10 m { x = -10 m }
+  if jump.pressed and grounded { vy = JUMP }
+  let old_y = y
+  vy -= GRAVITY * dt
+  y += vy * dt
+  grounded = false
+  if y <= 0 m { y = 0 m; vy = 0 m/s; grounded = true }
+  if x > 4 m and x < 7 m and vy <= 0 m/s and old_y >= 2 m and y <= 2 m {
+    y = 2 m; vy = 0 m/s; grounded = true
+    if not taken { score += 1; taken = true }
+  }
+  pull = 1 m^2/s / (abs(x - 10 m) + 0.5 m)
+  flag = sin(time * 1 rad/s) * 1 m
+}
+
+draw {
+  camera(0 m, 3 m, 24 m)
+  circle(x, y, 0.4 m, "#6c757d")
+}
+
+always "on the map" { abs(x) <= 10 m and y >= 0 m and y < 6 m }
+
+goal "reach the platform" { grounded and y == 2 m }
+
+explore { bots 100; time 20 s }

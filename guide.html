@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Koalistic language guide: units, rules, playtests and replays</title>
+<meta name="description" content="Learn the Koalistic game language: state and tick, physical units, entities, always rules, goals, playtests, bots and replay files, with examples and every error code.">
+<link rel="canonical" href="https://davidsandyofficial.github.io/koalistic/guide.html">
+<meta name="author" content="David Sandy">
+<meta name="theme-color" content="#1f6b4a">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Koalistic language guide">
+<meta property="og:description" content="State, tick, units, rules, playtests, bots and replays, with examples.">
+<meta property="og:url" content="https://davidsandyofficial.github.io/koalistic/guide.html">
+<meta property="og:image" content="https://davidsandyofficial.github.io/koalistic/assets/social.png">
+<link rel="icon" href="assets/koala.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": "Koalistic language guide",
+  "description": "How to write, check, playtest and replay a game in the Koalistic programming language.",
+  "url": "https://davidsandyofficial.github.io/koalistic/guide.html",
+  "about": { "@id": "https://davidsandyofficial.github.io/koalistic/#language" },
+  "author": { "@type": "Person", "name": "David Sandy", "url": "https://davidsandyofficial.com/" }
+}
+</script>
+</head>
+<body>
+<header class="wrap top">
+  <a class="brand" href="./"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="13" cy="22" r="12" fill="#7d8a84"/><circle cx="51" cy="22" r="12" fill="#7d8a84"/><circle cx="13" cy="23" r="6.5" fill="#e3cfd4"/><circle cx="51" cy="23" r="6.5" fill="#e3cfd4"/><circle cx="32" cy="36" r="22" fill="#94a19b"/><rect x="26.5" y="32" width="11" height="16" rx="5.5" fill="#22322b"/><circle cx="22" cy="31" r="3" fill="#22322b"/><circle cx="42" cy="31" r="3" fill="#22322b"/></svg>Koalistic</a>
+  <nav aria-label="Main"><a href="./">Playground</a><a href="https://github.com/davidsandyofficial/koalistic">GitHub</a></nav>
+</header>
+<main class="wrap guide">
+<h1>The Koalistic guide</h1>
+<p>A Koalistic game is one <code>.koala</code> file. It says what the game remembers, how that changes each tick, and what must always be true. You can paste every full example here into the <a href="./">playground</a>.</p>
+<ul class="toc">
+  <li><a href="#first">Your first game</a></li>
+  <li><a href="#units">Units</a></li>
+  <li><a href="#tick">State and tick</a></li>
+  <li><a href="#entities">Entities</a></li>
+  <li><a href="#functions">Functions</a></li>
+  <li><a href="#rules">Rules and goals</a></li>
+  <li><a href="#playtests">Playtests</a></li>
+  <li><a href="#bots">Bots and replays</a></li>
+  <li><a href="#draw">Drawing</a></li>
+  <li><a href="#modes">Sketch and ship</a></li>
+  <li><a href="#builtins">Built-in functions</a></li>
+  <li><a href="#errors">Error codes</a></li>
+</ul>
+
+<h2 id="first">Your first game</h2>
+<pre data-check>game "Bounce" ship
+
+input { kick }
+
+const GRAVITY = 9.81 m/s^2
+
+state {
+  y = 4 m
+  vy = 0 m/s
+}
+
+tick {
+  if kick.pressed { vy = 7 m/s }
+  vy -= GRAVITY * dt
+  y += vy * dt
+  if y &lt; 0 m {
+    y = 0 m
+    vy = -vy * 0.7
+  }
+}
+
+draw {
+  camera(0 m, 3 m, 12 m)
+  background("#10231c")
+  circle(0 m, y, 0.3 m, "#f4b860")
+}
+
+always "stays above the floor" { y >= 0 m }
+
+playtest "settles down" {
+  run 12 s
+  expect abs(vy) &lt; 0.5 m/s
+}</pre>
+<p><code>tick</code> runs 60 times a second. <code>dt</code> is the length of one tick, so <code>speed * dt</code> is how far something moves in that tick.</p>
+
+<h2 id="units">Units</h2>
+<p>A number can carry a unit: <code>3 m</code>, <code>9.81 m/s^2</code>, <code>60 kN/m</code>, <code>45 deg</code>. Write compound units without spaces. Koalistic converts everything to metres, kilograms and seconds, so <code>50 cm + 1 m</code> is <code>1.5 m</code>.</p>
+<ul>
+  <li><strong>Length:</strong> <code>m cm mm km ft inch</code></li>
+  <li><strong>Mass:</strong> <code>kg g</code></li>
+  <li><strong>Time:</strong> <code>s ms h Hz</code></li>
+  <li><strong>Force, energy, power, pressure:</strong> <code>N kN J W Pa</code></li>
+  <li><strong>Angle:</strong> <code>deg rad</code></li>
+  <li><strong>Screen:</strong> <code>px</code>, which never mixes with metres</li>
+</ul>
+<p>Multiplying and dividing combine units. Adding, subtracting, comparing and assigning need the same unit on both sides. A plain <code>0</code> fits any unit. Unit names such as <code>m</code> and <code>s</code> can't be variable names.</p>
+
+<h2 id="tick">State and tick</h2>
+<p><code>state</code> is everything the game remembers. Only <code>tick</code> can change it. Its type comes from the starting value, or you can write it: <code>speed: m/s = 0</code>.</p>
+<pre>let push = STIFFNESS * gap      // can't change
+var lives = 3                   // can change, until the end of the block
+if y &lt; 0 m { y = 0 m } else { grounded = false }
+for i in 0..5 { total += i }    // 0, 1, 2, 3, 4
+let speed = if boost then 9 m/s else 4 m/s</pre>
+<p>Join conditions with <code>and</code>, <code>or</code> and <code>not</code>. An input such as <code>jump</code> is true while it's held, and <code>jump.pressed</code> is true only on the first tick of a press.</p>
+<p>There is no <code>while</code> loop and a function can't call itself, so a tick always finishes.</p>
+
+<h2 id="entities">Entities</h2>
+<p>An entity is a fixed number of things with the same fields. <code>index</code> counts up from 0.</p>
+<pre data-check>game "Falling Crates" ship
+
+entity Crate[6] {
+  x = index * 2 m
+  y = random(3 m, 9 m)
+  vy = 0 m/s
+}
+
+tick {
+  for c in Crate {
+    c.vy -= 9.81 m/s^2 * dt
+    c.y = max(c.y + c.vy * dt, 0 m)
+  }
+}
+
+always "no crate falls through" { all c in Crate: c.y >= 0 m }
+goal "they all land" { all c in Crate: c.y == 0 m }</pre>
+<p>Use <code>all</code>, <code>any</code> and <code>count</code> to ask about every one. <code>Crate[0].x</code> reaches one directly.</p>
+
+<h2 id="functions">Functions</h2>
+<pre>fn spring(gap: m, stiffness: N/m) -> N {
+  return max(gap * stiffness, 0 N)
+}</pre>
+<p>Functions say the unit of each value they take and give back. They can read state but not change it. The types are units, <code>num</code>, <code>bool</code>, <code>vec2 m</code> and <code>vec3 m/s</code>.</p>
+
+<h2 id="rules">Rules and goals</h2>
+<p>An <code>always</code> rule is checked after every tick, in playtests and by bots. A <code>goal</code> is something a player should be able to reach.</p>
+<pre>always "on the map" { abs(x) &lt;= 10 m and y >= 0 m }
+goal "reach the flag" { x > 9 m }</pre>
+<p>You also get one rule for free: every number has to stay a real number, so dividing by zero is always reported.</p>
+
+<h2 id="playtests">Playtests</h2>
+<p>A playtest is a short script with a check at the end.</p>
+<pre>playtest "a jump clears the gap" {
+  set x = 4 m
+  hold jump for 0.1 s
+  hold right, jump for 0.5 s
+  run 1 s
+  expect x > 7 m
+  expect grounded within 2 s
+}</pre>
+
+<h2 id="bots">Bots and replays</h2>
+<p><code>koalistic explore game.koala --save bugs</code> sends in the bots and saves a replay of each bug. <code>koalistic replay game.koala bugs/on-the-map.replay.json</code> plays it back and says whether the bug is <strong>reproduced</strong> or <strong>fixed</strong>.</p>
+<pre>explore { bots 300; time 60 s }</pre>
+<p>Some bots do nothing, some mash buttons, some lean on one input and some are patient. After the first group, the rest carry on from situations that were rarely seen, which is how they climb levels that random play can't. Bots can still miss things, so a clean report is a good sign and not a guarantee.</p>
+<p>The same seed always gives the same report. Random numbers come from <code>random(low, high)</code> and follow the seed too.</p>
+
+<h2 id="draw">Drawing</h2>
+<p><code>draw</code> shows the game and can't change it. Distances are in metres, and up is positive.</p>
+<ul>
+  <li><code>camera(x, y, width)</code> looks at a point with that many metres across</li>
+  <li><code>background(color)</code></li>
+  <li><code>circle(x, y, radius, color)</code></li>
+  <li><code>box(x, y, width, height, color)</code>, where x and y are the middle</li>
+  <li><code>line(x1, y1, x2, y2, thickness, color)</code></li>
+  <li><code>label(x, y, "Score", score)</code></li>
+</ul>
+
+<h2 id="modes">Sketch and ship</h2>
+<p>Start with <code>game "Idea" sketch</code>. Unit mistakes are only warnings, so you can move fast. Change it to <code>ship</code> when the idea is good: unit mistakes stop the game, and you need at least one rule or playtest. <code>--ship</code> does the same from the command line, which is handy for automated checks.</p>
+
+<h2 id="builtins">Built-in functions</h2>
+<p><strong>Numbers:</strong> <code>abs min max clamp sign floor ceil round sqrt mod lerp</code>. <strong>Angles:</strong> <code>sin cos tan atan2</code>. <strong>Vectors:</strong> <code>vec2 vec3 length normalize distance dot cross</code>, with parts <code>.x .y .z</code>. <strong>Chance:</strong> <code>random</code>. <strong>Values:</strong> <code>dt time PI</code>. Whole-number powers use <code>^</code>, as in <code>x^2</code>.</p>
+
+<h2 id="errors">Error codes</h2>
+<div class="scroll"><table>
+<thead><tr><th scope="col">Code</th><th scope="col">Meaning</th></tr></thead>
+<tbody>
+<tr><th scope="row">K001</th><td>The code can't be read, often a missing bracket or an unknown unit</td></tr>
+<tr><th scope="row">K101</th><td>A name that doesn't exist</td></tr>
+<tr><th scope="row">K102</th><td>A name used twice</td></tr>
+<tr><th scope="row">K103</th><td>A name that belongs to a unit or a built-in</td></tr>
+<tr><th scope="row">K104</th><td>An entity number that is too high</td></tr>
+<tr><th scope="row">K201</th><td>Units that don't match</td></tr>
+<tr><th scope="row">K202</th><td>The wrong kind of value, such as text where a number belongs</td></tr>
+<tr><th scope="row">K203</th><td>An angle without <code>deg</code> or <code>rad</code></td></tr>
+<tr><th scope="row">K301</th><td>Changing something that can't change here</td></tr>
+<tr><th scope="row">K302</th><td>A function that ends up calling itself</td></tr>
+<tr><th scope="row">K303</th><td>Something used in a block that doesn't allow it</td></tr>
+<tr><th scope="row">K401</th><td>Ship mode without a rule or playtest</td></tr>
+</tbody></table></div>
+<p>Add <code>--json</code> to any command to get these as data.</p>
+</main>
+<footer class="wrap">Koalistic is free under the MIT license. It's a project by <a href="https://davidsandyofficial.com/">David Sandy</a>, who also runs <a href="https://sandymusiclab.com/">Sandy Music Lab</a> and <a href="https://narrowgatejc.com/">Narrow Gate JC</a>.</footer>
+</body>
+</html>

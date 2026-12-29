@@ -1,0 +1,50 @@
+{
+  "name": "koalistic",
+  "version": "0.1.0",
+  "description": "Koalistic is a small game programming language with real physical units, exact replay, and bots that playtest your game and hand you the shortest replay of every bug they find.",
+  "type": "module",
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "bin": {
+    "koalistic": "bin/koalistic.js"
+  },
+  "files": [
+    "src",
+    "bin",
+    "examples",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "bench": "node bench/planted-bugs/run.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "programming-language",
+    "game-development",
+    "gamedev",
+    "game-physics",
+    "units-of-measure",
+    "deterministic-simulation",
+    "replay",
+    "playtesting",
+    "automated-testing",
+    "compiler",
+    "koalistic"
+  ],
+  "author": "David Sandy (https://davidsandyofficial.com)",
+  "license": "MIT",
+  "homepage": "https://davidsandyofficial.github.io/koalistic/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/davidsandyofficial/koalistic.git"
+  },
+  "bugs": {
+    "url": "https://github.com/davidsandyofficial/koalistic/issues"
+  }
+}

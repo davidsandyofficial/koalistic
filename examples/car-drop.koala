@@ -1,0 +1,66 @@
+// A car on two springs, dropped from three metres. Does it land the right way up?
+game "Car Drop" ship
+
+input { tilt_left, tilt_right }
+
+const GRAVITY = 9.81 m/s^2
+const MASS = 1200 kg
+const INERTIA = 2000 kg*m^2
+const STIFFNESS = 60 kN/m
+const DAMPING = 6000 kg/s
+const REST = 0.6 m          // spring length when nothing pushes on it
+const AXLE = 1.3 m          // from the middle of the car to each wheel
+
+state {
+  y = 3.6 m
+  vy = 0 m/s
+  angle = 0 rad
+  spin = 0 rad/s
+}
+
+// How hard one spring pushes up. A spring can push but never pull.
+fn spring(height: m, speed: m/s) -> N {
+  let squash = clamp(REST - height, 0 m, REST)
+  if squash == 0 m { return 0 N }
+  return max(squash * STIFFNESS - speed * DAMPING, 0 N)
+}
+
+tick {
+  let reach = AXLE * cos(angle)
+  let rise = AXLE * sin(angle)
+  let front = spring(y + rise, vy + spin * reach)
+  let back = spring(y - rise, vy - spin * reach)
+  let push = (if tilt_left then 900 N*m else 0 N*m) - (if tilt_right then 900 N*m else 0 N*m)
+
+  vy += ((front + back) / MASS - GRAVITY) * dt
+  spin += ((front - back) * reach + push) / INERTIA * dt
+  y += vy * dt
+  angle += spin * dt
+}
+
+draw {
+  camera(0 m, 2 m, 9 m)
+  background("#1d2433")
+  box(0 m, -0.5 m, 40 m, 1 m, "#3c4760")
+  let dx = AXLE * cos(angle)
+  let dy = AXLE * sin(angle)
+  line(-dx * 1.5, y - dy * 1.5 + 0.35 m, dx * 1.5, y + dy * 1.5 + 0.35 m, 0.6 m, "#ef6f6c")
+  circle(dx, max(y + dy - REST + 0.6 m, 0.3 m), 0.3 m, "#e7ecef")
+  circle(-dx, max(y - dy - REST + 0.6 m, 0.3 m), 0.3 m, "#e7ecef")
+}
+
+always "the body never touches the road" { y > 0 m }
+
+playtest "lands a 3 m drop the right way up" {
+  run 6 s
+  expect abs(angle) < 5 deg
+  expect abs(vy) < 0.05 m/s
+}
+
+playtest "recovers from a crooked landing" {
+  set angle = 12 deg
+  run 10 s
+  expect abs(angle) < 2 deg
+}
+
+explore { bots 100; time 10 s }

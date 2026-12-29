@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Koalistic: a game programming language that playtests your game</title>
+<meta name="description" content="Koalistic is a free, open-source game programming language. It checks physical units, replays every run exactly, and sends bots to find bugs. Try it in your browser.">
+<link rel="canonical" href="https://davidsandyofficial.github.io/koalistic/">
+<meta name="author" content="David Sandy">
+<meta name="theme-color" content="#1f6b4a">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Koalistic">
+<meta property="og:title" content="Koalistic: a game programming language that playtests your game">
+<meta property="og:description" content="It checks your units, replays every run exactly, and sends bots to find the bugs. Free and open source.">
+<meta property="og:url" content="https://davidsandyofficial.github.io/koalistic/">
+<meta property="og:image" content="https://davidsandyofficial.github.io/koalistic/assets/social.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Koalistic, a game language that playtests your game, beside a ball breaking through a wall">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="assets/koala.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "SoftwareSourceCode",
+      "@id": "https://davidsandyofficial.github.io/koalistic/#language",
+      "name": "Koalistic",
+      "description": "A small game programming language with real physical units, exact replay, and bots that playtest your game and return the shortest replay of each bug they find.",
+      "url": "https://davidsandyofficial.github.io/koalistic/",
+      "codeRepository": "https://github.com/davidsandyofficial/koalistic",
+      "programmingLanguage": "JavaScript",
+      "runtimePlatform": "Node.js 20 or later, and modern web browsers",
+      "license": "https://opensource.org/license/mit",
+      "version": "0.1.0",
+      "isAccessibleForFree": true,
+      "author": { "@id": "https://davidsandyofficial.com/#david-sandy" }
+    },
+    {
+      "@type": "Person",
+      "@id": "https://davidsandyofficial.com/#david-sandy",
+      "name": "David Sandy",
+      "url": "https://davidsandyofficial.com/",
+      "sameAs": ["https://github.com/davidsandyofficial", "https://sandymusiclab.com/", "https://narrowgatejc.com/"]
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        { "@type": "Question", "name": "What is Koalistic?", "acceptedAnswer": { "@type": "Answer", "text": "Koalistic is a free, open-source programming language for small games. It checks physical units before the game runs, replays every run exactly, and includes bots that play the game to find bugs." } },
+        { "@type": "Question", "name": "Is Koalistic a replacement for Unity or Unreal Engine?", "acceptedAnswer": { "@type": "Answer", "text": "No. Koalistic 0.1 is an early language for small 2D games, prototypes and game physics. It has no 3D renderer, sound, networking or asset pipeline." } },
+        { "@type": "Question", "name": "How do the bots find bugs?", "acceptedAnswer": { "@type": "Answer", "text": "You write rules that must always be true, such as staying on the map. Hundreds of bots play with different habits and carry on from unusual situations. When a rule breaks, Koalistic shortens the run to the fewest inputs that still cause the bug." } },
+        { "@type": "Question", "name": "Does Koalistic catch every bug?", "acceptedAnswer": { "@type": "Answer", "text": "No. In its own planted-bug test it caught 11 of 14. It missed the three where the units were right and no rule was broken: a wrong gravity value, a coin counted twice, and swapped controls." } },
+        { "@type": "Question", "name": "Can an AI coding agent write Koalistic?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. The whole language is described in one text file at https://davidsandyofficial.github.io/koalistic/llms.txt, and every command can print JSON with the exact line and a suggested fix." } },
+        { "@type": "Question", "name": "What does the name Koalistic mean?", "acceptedAnswer": { "@type": "Answer", "text": "Koala plus ballistic: a friendly animal and the physics of things that fly." } }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<header class="wrap top">
+  <a class="brand" href="./"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="13" cy="22" r="12" fill="#7d8a84"/><circle cx="51" cy="22" r="12" fill="#7d8a84"/><circle cx="13" cy="23" r="6.5" fill="#e3cfd4"/><circle cx="51" cy="23" r="6.5" fill="#e3cfd4"/><circle cx="32" cy="36" r="22" fill="#94a19b"/><rect x="26.5" y="32" width="11" height="16" rx="5.5" fill="#22322b"/><circle cx="22" cy="31" r="3" fill="#22322b"/><circle cx="42" cy="31" r="3" fill="#22322b"/></svg>Koalistic</a>
+  <nav aria-label="Main"><a href="guide.html">Guide</a><a href="#questions">Questions</a><a href="https://github.com/davidsandyofficial/koalistic">GitHub</a></nav>
+</header>
+
+<main>
+<div class="wrap hero">
+  <h1>A game language that playtests your game.</h1>
+  <p>Koalistic checks your physics units before anything runs, then sends in bots to break your rules. Every bug comes back as a replay you can watch.</p>
+</div>
+
+<section class="wrap play" aria-label="Playground">
+  <div class="panel">
+    <canvas id="stage" role="img" aria-label="The running game"></canvas>
+    <p id="status" role="status">Loading the example…</p>
+    <div class="bar" id="controls"></div>
+    <div class="bar">
+      <button class="main" id="hunt" type="button" disabled>Send in the bots</button>
+      <button id="restart" type="button">Restart</button>
+    </div>
+    <div id="report" aria-live="polite"></div>
+  </div>
+  <div class="panel editor">
+    <label for="example">Example
+      <select id="example">
+        <option value="leaky-wall" selected>Leaky Wall (has a bug)</option>
+        <option value="gumtree-climb">Gumtree Climb</option>
+        <option value="car-drop">Car Drop</option>
+        <option value="bounce">Bounce</option>
+      </select>
+    </label>
+    <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="Koalistic code. Changes run as you type."></textarea>
+  </div>
+</section>
+<noscript><p class="wrap">The playground needs JavaScript. The <a href="guide.html">guide</a> works without it.</p></noscript>
+
+<section class="wrap">
+  <h2>What it catches</h2>
+  <div class="three">
+    <div>
+      <h3>Units that don't add up</h3>
+      <p>Speeds, lengths and forces are different things. Mix them up and you get the line, the reason and the fix.</p>
+<pre>error[K201]: "vy" is in m/s,
+  but this is in m/s^2
+
+  vy -= GRAVITY
+        ^^^^^^^
+  = help: multiply by dt:
+    GRAVITY * dt</pre>
+    </div>
+    <div>
+      <h3>Rules that get broken</h3>
+      <p>Say what must stay true. Bots with different habits try to break it, then cut the run down to the fewest inputs.</p>
+<pre>BUG  the rule "stays behind
+     the wall" was broken
+
+     Shortest replay: 0.42 s
+     hold right + boost
+     25 ticks</pre>
+    </div>
+    <div>
+      <h3>Goals nobody can reach</h3>
+      <p>Name a goal and see how many bots got there. If the answer is none, your level might be impossible.</p>
+<pre>goal "reach the platform"
+     was never reached.
+     It may be impossible,
+     or just hard for bots</pre>
+    </div>
+  </div>
+</section>
+
+<section class="wrap">
+  <h2>How it did on 14 planted bugs</h2>
+  <p>We put the same bugs into the same small game, written in Koalistic and in JavaScript. The middle column is JavaScript with a map check and a number check added by hand.</p>
+  <div class="scroll">
+  <table>
+    <thead><tr><th scope="col">Planted bug</th><th scope="col">JavaScript</th><th scope="col">With hand-written checks</th><th scope="col">Koalistic</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Gravity forgets dt</th><td class="no">missed</td><td class="no">missed</td><td class="yes">before running</td></tr>
+      <tr><th scope="row">Adds a position to a speed</th><td class="no">missed</td><td class="no">missed</td><td class="yes">before running</td></tr>
+      <tr><th scope="row">Compares metres with pixels</th><td class="no">missed</td><td class="yes">caught</td><td class="yes">before running</td></tr>
+      <tr><th scope="row">Degrees used as radians</th><td class="no">missed</td><td class="no">missed</td><td class="yes">before running</td></tr>
+      <tr><th scope="row">Drawing changes the game</th><td class="no">missed</td><td class="no">missed</td><td class="yes">before running</td></tr>
+      <tr><th scope="row">A misspelled variable</th><td class="yes">crashed</td><td class="yes">crashed</td><td class="yes">before running</td></tr>
+      <tr><th scope="row">A function that never stops calling itself</th><td class="yes">crashed</td><td class="yes">crashed</td><td class="yes">before running</td></tr>
+      <tr><th scope="row">Speed skips through a wall</th><td class="no">missed</td><td class="yes">caught</td><td class="yes">found by bots</td></tr>
+      <tr><th scope="row">Jumping in mid-air</th><td class="no">missed</td><td class="yes">caught</td><td class="yes">found by bots</td></tr>
+      <tr><th scope="row">Divides by zero at the wall</th><td class="no">missed</td><td class="yes">caught</td><td class="yes">found by bots</td></tr>
+      <tr><th scope="row">Platform too high to reach</th><td class="no">missed</td><td class="no">missed</td><td class="yes">goal never reached</td></tr>
+      <tr><th scope="row">Gravity set to the wrong number</th><td class="no">missed</td><td class="no">missed</td><td class="no">missed</td></tr>
+      <tr><th scope="row">A coin counts twice</th><td class="no">missed</td><td class="no">missed</td><td class="no">missed</td></tr>
+      <tr><th scope="row">Left and right swapped</th><td class="no">missed</td><td class="no">missed</td><td class="no">missed</td></tr>
+    </tbody>
+    <tfoot><tr><th scope="row">Caught</th><td>2 of 14</td><td>6 of 14</td><td>11 of 14</td></tr></tfoot>
+  </table>
+  </div>
+  <p>This is a demonstration, not independent evidence: the same project made the language, the game and the bugs. You can <a href="https://github.com/davidsandyofficial/koalistic/tree/main/bench/planted-bugs">read it and run it yourself</a>.</p>
+</section>
+
+<section class="wrap">
+  <h2>Use it on your computer</h2>
+  <p>You need <a href="https://nodejs.org/">Node.js</a> 20 or later. Koalistic has no other dependencies.</p>
+<pre>git clone https://github.com/davidsandyofficial/koalistic.git
+cd koalistic
+node bin/koalistic.js new my-game.koala
+node bin/koalistic.js test my-game.koala
+node bin/koalistic.js explore my-game.koala</pre>
+  <p>The <a href="guide.html">language guide</a> covers everything in about ten minutes. If a coding agent is helping you, point it at <a href="llms.txt">llms.txt</a>.</p>
+</section>
+
+<section class="wrap" id="questions">
+  <h2>Questions</h2>
+  <details open><summary>What is Koalistic?</summary><p>Koalistic is a free, open-source programming language for small games. It checks physical units before the game runs, replays every run exactly, and includes bots that play the game to find bugs.</p></details>
+  <details><summary>Is it a replacement for Unity or Unreal Engine?</summary><p>No. Koalistic 0.1 is an early language for small 2D games, prototypes and game physics. It has no 3D renderer, sound, networking or asset pipeline.</p></details>
+  <details><summary>How do the bots find bugs?</summary><p>You write rules that must always be true, such as staying on the map. Hundreds of bots play with different habits and carry on from unusual situations. When a rule breaks, Koalistic shortens the run to the fewest inputs that still cause the bug.</p></details>
+  <details><summary>Does it catch every bug?</summary><p>No. In its own planted-bug test it caught 11 of 14. It missed the three where the units were right and no rule was broken: a wrong gravity value, a coin counted twice, and swapped controls.</p></details>
+  <details><summary>Why do units matter in game physics?</summary><p>Most physics slips are unit slips: forgetting to multiply by the time step, or adding a speed to a position. The code still runs, so the game just feels wrong. Koalistic refuses to run it and suggests the fix.</p></details>
+  <details><summary>What does exact replay mean?</summary><p>The same game, seed and inputs give the same result down to the last bit. A bug found by a bot can be saved as a small file and played back on another computer, and it tells you when the bug is fixed.</p></details>
+  <details><summary>Can an AI coding agent write Koalistic?</summary><p>Yes. The whole language is described in one text file, <a href="llms.txt">llms.txt</a>, and every command can print JSON with the exact line and a suggested fix.</p></details>
+  <details><summary>What does the name mean?</summary><p>Koala plus ballistic: a friendly animal and the physics of things that fly.</p></details>
+</section>
+
+<section class="maker">
+  <div class="wrap">
+    <h2>Made by David Sandy</h2>
+    <p>Koalistic is a project by <a href="https://davidsandyofficial.com/">David Sandy</a>, who makes free browser games and music tools.</p>
+    <ul>
+      <li><a href="https://davidsandyofficial.com/koala-roll/">Koala Roll</a>: roll a koala through 3D courses in the sky, free in your browser</li>
+      <li><a href="https://sandymusiclab.com/">Sandy Music Lab</a>: free guitar and music tools, including a tuner, a metronome and a chord finder</li>
+      <li><a href="https://narrowgatejc.com/">Narrow Gate JC</a>: free Bible studies and daily devotionals</li>
+    </ul>
+  </div>
+</section>
+</main>
+
+<footer class="wrap">Koalistic is free under the <a href="https://github.com/davidsandyofficial/koalistic/blob/main/LICENSE">MIT license</a>. Found a problem? <a href="https://github.com/davidsandyofficial/koalistic/issues">Open an issue</a>.</footer>
+<script type="module" src="assets/playground.js"></script>
+</body>
+</html>
