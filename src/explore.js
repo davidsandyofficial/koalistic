@@ -1,26 +1,39 @@
 // Bots that play the game, and replays of the bugs they find.
 
-import { createSim, randomizer } from './runtime.js';
+import { cos, sin } from './maths.js';
+import { createSim, emptyFrame, frameWidth, randomizer } from './runtime.js';
 
 const SHRINK_BUDGET = 2_000_000; // ticks to spend making one replay shorter
 const LONGEST_REPLAY = 10_000_000; // ticks a replay file may ask for
 
+const ROUND = Array.from({ length: 8 }, (_, i) => [Math.round(127 * cos((i * Math.PI) / 4)), Math.round(127 * sin((i * Math.PI) / 4))]);
+
 /** Returns a function giving the inputs for each tick. Each bot has its own habits. */
 function makeBot(program, seed) {
   const next = randomizer(seed ^ 0x5f3759df);
-  const all = program.inputs.length;
+  const buttons = program.controls.flatMap((c, i) => (c.kind === 'button' ? [i] : []));
+  const axes = program.controls.filter((c) => c.kind !== 'button');
   const style = seed % 5;
-  let mask = 0;
+  const idle = emptyFrame(program);
+  let frame = idle;
   let wait = 0;
-  const pick = (chance) => program.inputs.reduce((m, _, i) => (next() < chance ? m | (1 << i) : m), 0);
-  const favourite = all ? 1 << Math.floor(next() * all) : 0;
+  const favourite = buttons.length ? 1 << buttons[Math.floor(next() * buttons.length)] : 0;
+  const pick = (chance, always = 0) => Array.from({ length: program.players }, () => {
+    const out = [buttons.reduce((m, i) => (next() < chance ? m | (1 << i) : m), always)];
+    for (const a of axes) {
+      if (next() < 0.3) out.push(0, 0);
+      else if (a.kind === 'stick') out.push(...ROUND[Math.floor(next() * 8)]);
+      else out.push(Math.round((next() - 0.5) * 120), Math.round((next() - 0.5) * 60));
+    }
+    return out;
+  }).flat();
   return () => {
-    if (style === 0) return 0; // does nothing at all
-    if (wait-- > 0) return mask;
-    if (style === 1) [mask, wait] = [pick(0.5), 0]; // mashes every tick
-    else if (style === 2) [mask, wait] = [favourite | pick(0.25), Math.floor(next() * 60)]; // leans on one input
-    else [mask, wait] = [pick(0.45), Math.floor(next() * (style === 3 ? 20 : 120))]; // quick or patient
-    return mask;
+    if (style === 0) return idle; // does nothing at all
+    if (wait-- > 0) return frame;
+    if (style === 1) [frame, wait] = [pick(0.5), 0]; // mashes every tick
+    else if (style === 2) [frame, wait] = [pick(0.25, favourite), Math.floor(next() * 60)]; // leans on one input
+    else [frame, wait] = [pick(0.45), Math.floor(next() * (style === 3 ? 20 : 120))]; // quick or patient
+    return frame;
   };
 }
 
@@ -96,10 +109,10 @@ function makeMap() {
 const sameBug = (a, b) => a !== null && a.kind === b.kind && a.label === b.label;
 
 /** Plays the inputs and returns the tick where the bug shows up, or -1. */
-function findsBug(program, seed, masks, bug) {
-  const sim = createSim(program, { seed });
+function findsBug(program, seed, masks, bug, models) {
+  const sim = createSim(program, { seed, models });
   for (let i = 0; i < masks.length; i++) {
-    sim.stepMask(masks[i]);
+    sim.stepFrame(masks[i]);
     const problem = sim.problem();
     if (problem) return sameBug(problem, bug) ? i + 1 : -1;
   }
@@ -107,19 +120,31 @@ function findsBug(program, seed, masks, bug) {
 }
 
 /** Makes a failing run shorter and simpler while it still shows the same bug. */
-function shrinkRun(program, seed, masks, bug) {
+function shrinkRun(program, seed, masks, bug, models) {
+  const idle = emptyFrame(program);
+  const width = frameWidth(program);
   let best = masks;
-  let budget = SHRINK_BUDGET;
+  let budget = program.bodyGroups.length ? SHRINK_BUDGET / 100 : SHRINK_BUDGET; // 3D ticks cost far more
   const attempt = (candidate) => {
     if (budget <= 0) return false;
     budget -= candidate.length + 50;
-    const tick = findsBug(program, seed, candidate, bug);
+    const tick = findsBug(program, seed, candidate, bug, models);
     if (tick < 0) return false;
     best = candidate.slice(0, tick);
     return true;
   };
   // Drop whole inputs first, since that gives the clearest replay.
-  program.inputs.forEach((_, i) => attempt(best.map((m) => m & ~(1 << i))));
+  for (let p = 0; p < program.players; p++) {
+    let axis = p * width + 1;
+    for (const [i, c] of program.controls.entries()) {
+      if (c.kind === 'button') attempt(best.map((f) => f.map((v, k) => (k === p * width ? v & ~(1 << i) : v))));
+      else {
+        const at = axis;
+        attempt(best.map((f) => f.map((v, k) => (k === at || k === at + 1 ? 0 : v))));
+        axis += 2;
+      }
+    }
+  }
   let before;
   do {
     before = best;
@@ -132,19 +157,54 @@ function shrinkRun(program, seed, masks, bug) {
     for (let size = best.length >> 1; size >= 1; size >>= 1) {
       for (let at = 0; at < best.length; at += size) {
         const slice = best.slice(at, at + size);
-        if (slice.some((m) => m !== 0)) attempt([...best.slice(0, at), ...slice.map(() => 0), ...best.slice(at + size)]);
+        if (slice.some((f) => f.some((v) => v !== 0))) attempt([...best.slice(0, at), ...slice.map(() => idle), ...best.slice(at + size)]);
       }
     }
   } while (best.length < before.length && budget > 0);
   return best;
 }
 
-function makeReplay(program, seed, masks, bug) {
-  const sim = createSim(program, { seed });
+/** Writes one frame as text: "right+jump", "move(0,127)", and players split by "|". */
+export function frameText(program, frame) {
+  const width = frameWidth(program);
+  return Array.from({ length: program.players }, (_, p) => {
+    let at = p * width + 1;
+    const mask = frame[p * width] ?? 0;
+    return program.controls.flatMap(({ name, kind }, i) => {
+      if (kind === 'button') return mask & (1 << i) ? [name] : [];
+      const pair = [frame[at] ?? 0, frame[at + 1] ?? 0];
+      at += 2;
+      return pair[0] || pair[1] ? [`${name}(${pair})`] : [];
+    }).join('+');
+  }).join('|');
+}
+
+function readFrame(program, text, refuse) {
+  const players = text.split('|');
+  if (players.length > program.players) refuse('it has too many players');
+  return Array.from({ length: program.players }, (_, p) => {
+    const out = Array(frameWidth(program)).fill(0);
+    for (const item of (players[p] ?? '').split('+').filter(Boolean)) {
+      const m = /^(\w+)(?:\((-?\d+),(-?\d+)\))?$/.exec(item);
+      const i = m ? program.controls.findIndex((c) => c.name === m[1]) : -1;
+      if (i < 0) refuse(`the game has no input called "${item.replace(/\(.*/, '')}"`);
+      if (program.controls[i].kind === 'button') out[0] |= 1 << i;
+      else {
+        const axis = program.controls.slice(0, i).filter((c) => c.kind !== 'button').length;
+        out[1 + axis * 2] = Number(m[2] ?? 0);
+        out[2 + axis * 2] = Number(m[3] ?? 0);
+      }
+    }
+    return out;
+  }).flat();
+}
+
+function makeReplay(program, seed, masks, bug, models) {
+  const sim = createSim(program, { seed, models });
   const tape = [];
   for (const mask of masks) {
-    sim.stepMask(mask);
-    const held = program.inputs.filter((_, i) => mask & (1 << i)).join('+');
+    sim.stepFrame(mask);
+    const held = frameText(program, mask);
     if (tape.at(-1)?.[0] === held) tape.at(-1)[1]++;
     else tape.push([held, 1]);
   }
@@ -172,8 +232,10 @@ const wholeNumber = (value, name, most) => {
  * @param {{ bots?: number, seconds?: number, seed?: number }} [options]
  */
 export function explore(program, options = {}) {
-  const bots = wholeNumber(options.bots ?? program.explore.bots ?? 200, 'bots', 1_000_000);
-  const seconds = options.seconds ?? program.explore.seconds ?? 30;
+  const heavy = program.bodyGroups.length > 0;
+  const { models } = options;
+  const bots = wholeNumber(options.bots ?? program.explore.bots ?? (heavy ? 30 : 200), 'bots', 1_000_000);
+  const seconds = options.seconds ?? program.explore.seconds ?? (heavy ? 15 : 30);
   if (!(seconds > 0 && seconds <= 86400)) throw new RangeError('seconds has to be more than 0 and at most 86400');
   const first = options.seed ?? 1;
   if (!Number.isInteger(first)) throw new RangeError('seed has to be a whole number');
@@ -201,7 +263,7 @@ export function explore(program, options = {}) {
     for (let t = 0; t < length && masks.length < ticks; t++) {
       const mask = bot();
       masks.push(mask);
-      sim.stepMask(mask);
+      sim.stepFrame(mask);
       played++;
       const problem = sim.problem();
       if (problem) {
@@ -224,7 +286,7 @@ export function explore(program, options = {}) {
     const bot = makeBot(program, seed);
     const waiting = new Set(goals.keys());
     if (i < scouts || map.size === 0) {
-      play({ sim: createSim(program, { seed }), seed, masks: [] }, bot, ticks, waiting);
+      play({ sim: createSim(program, { seed, models }), seed, masks: [] }, bot, ticks, waiting);
       if (i === scouts - 1) map.settle();
       continue;
     }
@@ -237,7 +299,7 @@ export function explore(program, options = {}) {
     ...problem,
     bots: hit,
     foundAt: masks.length,
-    replay: makeReplay(program, seed, shrinkRun(program, seed, masks, problem), problem),
+    replay: makeReplay(program, seed, shrinkRun(program, seed, masks, problem, models), problem, models),
   }));
   return { bots, seconds, ticks: played, bugs, goals };
 }
@@ -257,11 +319,7 @@ export function readReplay(program, file) {
     if (typeof held !== 'string' || !Number.isInteger(count) || count < 1) refuse('one of its steps is damaged');
     total += count;
     if (total > LONGEST_REPLAY) refuse('it is too long');
-    const mask = held.split('+').filter(Boolean).reduce((m, name) => {
-      const i = program.inputs.indexOf(name);
-      if (i < 0) refuse(`the game has no input called "${name}"`);
-      return m | (1 << i);
-    }, 0);
+    const mask = readFrame(program, held, refuse);
     return [mask, count];
   });
   return parts.flatMap(([mask, count]) => Array(count).fill(mask));
@@ -272,12 +330,12 @@ export function readReplay(program, file) {
  * status is "reproduced" (same bug, same tick, same state), "changed" (a bug shows up, but not
  * identically) or "fixed" (the whole replay runs cleanly).
  */
-export function replay(program, file) {
+export function replay(program, file, { models } = {}) {
   const masks = readReplay(program, file);
-  const sim = createSim(program, { seed: file.seed });
+  const sim = createSim(program, { seed: file.seed, models });
   const sameGame = file.fingerprint === program.fingerprint;
   for (const mask of masks) {
-    sim.stepMask(mask);
+    sim.stepFrame(mask);
     const problem = sim.problem();
     if (!problem) continue;
     const exact = sameBug(problem, file.bug) && sim.tick === file.bug.tick && sim.hash() === file.state;

@@ -2,7 +2,7 @@
 
 import { SyntaxStop, makeDiagnostic } from './diagnostics.js';
 import { tokenize } from './lexer.js';
-import { NONE, parseUnit } from './units.js';
+import { NONE, isUnit, parseUnit } from './units.js';
 
 const PRECEDENCE = [
   ['or', '||'],
@@ -12,6 +12,8 @@ const PRECEDENCE = [
   ['*', '/'],
 ];
 const LONGEST_CHAIN = 400;
+// Words that start a section but are free to use as names everywhere else.
+const SECTIONS = new Set(['players', 'enum', 'keep', 'material', 'world', 'body', 'joint', 'cloth', 'sound', 'music', 'tune', 'view', 'hud', 'match']);
 const ALIAS = { '||': 'or', '&&': 'and' };
 
 export function parse(source) {
@@ -100,15 +102,16 @@ export function parse(source) {
 
   function type() {
     const t = peek();
-    if (t.type !== 'name') fail(`expected a type but found ${show(t)}`, 'a type is a unit such as m or m/s, or num, bool, vec2 m, vec3 m/s');
+    if (t.type !== 'name') fail(`expected a type but found ${show(t)}`, 'a type is a unit such as m or m/s, or num, bool, color, rot, vec2 m, vec3 m/s, or the name of an entity or enum');
     if (t.value === 'num') return next(), { k: 'num', dim: NONE };
-    if (t.value === 'bool') return next(), { k: 'bool' };
+    if (['bool', 'color', 'rot'].includes(t.value)) return { k: next().value };
     if (t.value === 'vec2' || t.value === 'vec3') {
       const k = next().value;
       if (peek().type !== 'name') return { k, dim: NONE };
       if (peek().value === 'num') return next(), { k, dim: NONE };
       return { k, dim: unitType() };
     }
+    if (!isUnit(t.value)) return next(), { k: 'named', v: t };
     return { k: 'num', dim: unitType() };
   }
 
@@ -212,14 +215,12 @@ export function parse(source) {
         const field = name('a field name');
         e = node('field', span(e, field), { a: e, field: field.value, fieldAt: field });
       } else if (is('[') && e.kind === 'name') {
-        const index = wrap('[', ']', () => {
-          const n = next();
-          if (n.type !== 'number' || n.unit || !Number.isInteger(n.value)) {
-            fail('an entity index has to be a whole number', 'use a for loop to visit every one', n);
-          }
-          return n;
-        });
-        e = node('index', span(e, index), { entity: e, index: index.value, indexAt: index });
+        const index = wrap('[', ']', expression);
+        const last = tokens[p - 1];
+        if (index.kind === 'number' && !index.unit) {
+          if (!Number.isInteger(index.value)) fail('an index has to be a whole number', null, index);
+          e = node('index', span(e, last), { entity: e, index: index.value, indexAt: index });
+        } else e = node('pick', span(e, last), { entity: e, index, indexAt: index });
       } else return e;
     }
   }
@@ -236,6 +237,13 @@ export function parse(source) {
     }
     if (t.type === 'name') {
       next();
+      if (t.value === 'sum' && tokens[p].type === 'name' && tokens[p + 1]?.value === 'in') {
+        const v = name('a name for each entity');
+        expect('in');
+        const entity = name('an entity name');
+        expect(':', 'write: sum c in Crate: c.mass');
+        return node('each', t, { op: 'sum', v, entity, body: expression() });
+      }
       if (tokens[p].type === 'symbol' && tokens[p].value === '(') {
         const args = wrap('(', ')', () => commaList(')', expression));
         const last = tokens[p - 1];
@@ -277,7 +285,11 @@ export function parse(source) {
       const entity = name('an entity name or a range');
       return node('forEntity', t, { v, entity, body: block(statement) });
     }
-    if (is('return')) return next(), node('return', t, { value: expression() });
+    if (is('return')) {
+      next();
+      const bare = tokens[p].type === 'newline' || is('}') || is(';');
+      return node('return', t, { value: bare ? null : expression() });
+    }
     const target = postfix();
     for (const op of ['=', '+=', '-=', '*=', '/=']) {
       if (accept(op)) return node('assign', target, { target, op, value: expression() });
@@ -309,8 +321,17 @@ export function parse(source) {
     const t = peek();
     if (accept('run')) return node('run', t, { seconds: expression() });
     if (accept('hold')) {
-      const inputs = [name('an input name')];
-      while (accept(',')) inputs.push(name('an input name'));
+      const held = () => {
+        const v = name('an input name');
+        if (!is('[')) return { v, player: null, value: accept('=') ? expression() : null };
+        if (v.value !== 'Player') fail('only Player can have an index here', 'write: hold Player[1].jump for 0.2 s', v);
+        const n = wrap('[', ']', next);
+        if (n.type !== 'number' || n.unit || !Number.isInteger(n.value)) fail('a player is a whole number, starting from 0', 'write: hold Player[1].jump for 0.2 s', n);
+        expect('.', 'write: hold Player[1].jump for 0.2 s');
+        return { v: name('an input name'), player: n, value: accept('=') ? expression() : null };
+      };
+      const inputs = [held()];
+      while (accept(',')) inputs.push(held());
       expect('for', 'write: hold jump for 0.2 s');
       return node('hold', t, { inputs, seconds: expression() });
     }
@@ -341,6 +362,31 @@ export function parse(source) {
   const program = {
     name: 'Untitled', mode: 'sketch', modeAt: null, rate: null, inputs: [], consts: [], state: [],
     entities: [], fns: [], tick: null, draw: null, rules: [], goals: [], playtests: [], explore: [],
+    players: null, enums: [], keep: [], materials: [], world: null, joints: [], cloths: [], sounds: [], music: [],
+    tunes: [], view: null, hud: null, matches: [], problems: [],
+  };
+  const count = (what, example) => {
+    if (!is('[')) return null;
+    const size = wrap('[', ']', next);
+    if (size.type !== 'number' || size.unit || !Number.isInteger(size.value) || size.value < 1 || size.value > 10000) {
+      fail(`${what} needs a count from 1 to 10000`, `for example: ${example}`, size);
+    }
+    return size.value;
+  };
+  const inputName = () => {
+    const v = name('an input name');
+    if (!accept(':')) return { v, kind: 'button' };
+    const t = name('a kind of input');
+    if (!['button', 'stick', 'turn'].includes(t.value)) fail(`"${t.value}" is not a kind of input`, 'use button (the default), stick for moving, or turn for looking around', t);
+    return { v, kind: t.value };
+  };
+  const musicLine = () => {
+    const t = peek();
+    if (t.type !== 'name' && !is('time')) fail(`expected a part of the music but found ${show(t)}`, 'write lines such as: tempo 96   or   bass "C2 . G2 ."');
+    next();
+    if (t.value === 'tempo' || t.value === 'volume') return { what: t.value, at: t, value: expression() };
+    if (t.value === 'once') return { what: 'once', at: t };
+    return { what: 'part', at: t, notes: peek().type === 'string' ? next() : fail('expected notes in quotes', `for example: ${t.value} "C4 E4 G4 ."`) };
   };
   const once = (key, t, value) => {
     if (program[key]) fail(`there can only be one ${key} block`, 'move everything into the first one', t);
@@ -350,8 +396,27 @@ export function parse(source) {
   skipBreaks();
   if (peek().type === 'end') fail('this file has no game in it', 'start with: game "My Game" sketch');
   while (peek().type !== 'end') {
+    const from = p;
+    try {
+      section();
+    } catch (e) {
+      // Note the mistake, then carry on from the next section so that one run finds them all.
+      if (!(e instanceof SyntaxStop) || program.problems.length >= 20) throw e;
+      program.problems.push(e.diagnostic);
+      [depth, nesting] = [0, 0];
+      p = Math.max(p, from + 1);
+      while (tokens[p].type !== 'end' && !(tokens[p].col === 1 && tokens[p - 1].type === 'newline' && starts(tokens[p]))) p++;
+    }
+  }
+  return program;
+
+  function starts(t) {
+    return (t.type === 'name' && SECTIONS.has(t.value)) || (t.type === 'keyword' && ['game', 'rate', 'input', 'const', 'state', 'entity', 'fn', 'tick', 'draw', 'always', 'goal', 'playtest', 'explore'].includes(t.value));
+  }
+
+  function section() {
     const t = next();
-    const item = t.type === 'keyword' ? t.value : null;
+    const item = t.type === 'keyword' || (t.type === 'name' && SECTIONS.has(t.value)) ? t.value : null;
     if (item === 'game') {
       program.name = string('the name of your game');
       if (is('sketch') || is('ship')) {
@@ -359,16 +424,46 @@ export function parse(source) {
         program.mode = program.modeAt.value;
       }
     } else if (item === 'rate') program.rate = expression();
-    else if (item === 'input') program.inputs.push(...wrap('{', '}', () => commaList('}', () => name('an input name'))));
-    else if (item === 'const') program.consts.push(field());
-    else if (item === 'state') program.state.push(...block(field));
-    else if (item === 'entity') {
-      const v = name('an entity name');
-      const size = wrap('[', ']', next);
-      if (size.type !== 'number' || size.unit || !Number.isInteger(size.value) || size.value < 1 || size.value > 10000) {
-        fail('an entity needs a count from 1 to 10000', 'for example: entity Crate[10] { x = 0 m }', size);
-      }
-      program.entities.push({ v, size: size.value, fields: block(field) });
+    else if (item === 'players') program.players = expression();
+    else if (item === 'input') {
+      const list = wrap('{', '}', () => commaList('}', inputName));
+      program.inputs.push(...list.map((x) => ({ ...x.v, input: x.kind })));
+    } else if (item === 'const') program.consts.push(field());
+    else if (item === 'tune') {
+      const f = field();
+      expect('in', 'give it a range: tune BOUNCE = 0.7 in 0.3..0.95');
+      const low = binary(3);
+      expect('..', 'give it a range: tune BOUNCE = 0.7 in 0.3..0.95');
+      const high = binary(3);
+      program.consts.push({ ...f, low, high });
+    } else if (item === 'enum') {
+      const v = name('a name for this list');
+      program.enums.push({ v, values: wrap('{', '}', () => commaList('}', () => name('a name'))) });
+    } else if (item === 'state') program.state.push(...block(field));
+    else if (item === 'keep') program.keep.push(...wrap('{', '}', () => commaList('}', () => name('a state value'))));
+    else if (item === 'material') program.materials.push({ v: name('a name for this material'), fields: block(field) });
+    else if (item === 'world') once('world', t, block(field));
+    else if (item === 'entity' || item === 'body') {
+      const v = name(item === 'body' ? 'a name for this body' : 'an entity name');
+      const size = count(item === 'body' ? 'a body' : 'an entity', `${item} ${v.value}[10] { ... }`);
+      program.entities.push({ v, size: size ?? 1, single: size === null, body: item === 'body', fields: block(field) });
+    } else if (item === 'joint') {
+      const v = name('a name for this joint');
+      const size = count('a joint', `joint ${v.value}[4] = rope(...)`);
+      expect('=', 'write: joint Door = hinge(Panel, world, vec3(0 m, 1 m, 0 m), vec3(0, 1, 0))');
+      program.joints.push({ v, size: size ?? 1, single: size === null, value: expression() });
+    } else if (item === 'cloth') {
+      const v = name('a name for this cloth');
+      program.cloths.push({ v, fields: block(field) });
+    } else if (item === 'sound') program.sounds.push({ v: name('a name for this sound'), layers: block(expression) });
+    else if (item === 'music') program.music.push({ v: name('a name for this music'), lines: block(musicLine) });
+    else if (item === 'match') {
+      const file = string('the name of a .csv file');
+      program.matches.push({ file, at: t, columns: block(() => {
+        const v = name('a column name');
+        expect('=', 'write: height = Ball.position.y');
+        return { v, value: expression() };
+      }) });
     } else if (item === 'fn') {
       const v = name('a function name');
       const params = wrap('(', ')', () => commaList(')', () => {
@@ -376,10 +471,10 @@ export function parse(source) {
         expect(':', `give ${param.value} a type, such as ${param.value}: m`);
         return { v: param, type: type() };
       }));
-      expect('->', 'say what the function gives back, such as -> m/s');
-      program.fns.push({ v, params, result: type(), body: block(statement) });
-    } else if (item === 'tick') once('tick', t, block(statement));
-    else if (item === 'draw') once('draw', t, block(statement));
+      // Without -> it gives nothing back, and may change the game instead.
+      const result = accept('->') ? type() : null;
+      program.fns.push({ v, params, result, body: block(statement) });
+    } else if (item === 'tick' || item === 'draw' || item === 'view' || item === 'hud') once(item, t, block(statement));
     else if (item === 'always' || item === 'goal') {
       const label = string('a name for this rule');
       const body = block(expression);
@@ -388,10 +483,9 @@ export function parse(source) {
     } else if (item === 'playtest') program.playtests.push({ label: string('a name for this playtest'), steps: block(step), at: t });
     else if (item === 'explore') program.explore.push(...block(option));
     else {
-      fail(`${show(t)} cannot start a section`, 'a file is made of game, input, const, state, entity, fn, tick, draw, always, goal, playtest and explore', t);
+      fail(`${show(t)} cannot start a section`, 'a file is made of game, rate, players, input, const, tune, enum, state, keep, entity, material, world, body, joint, cloth, sound, music, fn, tick, view, hud, draw, always, goal, playtest, match and explore', t);
     }
     endOfItem();
     if (is('}')) fail('there is an extra }', 'remove it');
   }
-  return program;
 }

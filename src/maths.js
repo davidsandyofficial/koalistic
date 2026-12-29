@@ -83,15 +83,107 @@ export function power(x, n) {
   return n < 0 ? 1 / out : out;
 }
 
+const LN2_HI = 6.93147180369123816490e-1;
+const LN2_LO = 1.90821492927058770002e-10;
+
+export function exp(x) {
+  if (Number.isNaN(x)) return NaN;
+  if (x > 709.78) return Infinity;
+  if (x < -745.13) return 0;
+  const k = Math.floor(x / (LN2_HI + LN2_LO) + 0.5);
+  const hi = x - k * LN2_HI;
+  const lo = k * LN2_LO;
+  const r = hi - lo;
+  const t = r * r;
+  const c = r - t * (1.66666666666666019037e-1 + t * (-2.77777777770155933842e-3 + t * (6.61375632143793436117e-5
+    + t * (-1.65339022054652515390e-6 + t * 4.13813679705723846039e-8))));
+  let y = 1 - (lo - (r * c) / (2 - c) - hi);
+  // Multiplying by two is exact, so this loop gives the same bits everywhere.
+  for (let i = k; i > 0; i--) y *= 2;
+  for (let i = k; i < 0; i++) y /= 2;
+  return y;
+}
+
+export function log(x) {
+  if (x < 0 || Number.isNaN(x)) return NaN;
+  if (x === 0) return -Infinity;
+  if (x === Infinity) return Infinity;
+  let k = 0;
+  let m = x;
+  while (m >= 1.4142135623730951) [m, k] = [m / 2, k + 1];
+  while (m < 0.7071067811865476) [m, k] = [m * 2, k - 1];
+  const f = m - 1;
+  const s = f / (2 + f);
+  const z = s * s;
+  const r = z * (6.666666666666735130e-1 + z * (3.999999999940941908e-1 + z * (2.857142874366239149e-1
+    + z * (2.222219843214978396e-1 + z * (1.818357216161805012e-1 + z * (1.531383769920937332e-1 + z * 1.479819860511658591e-1))))));
+  const half = 0.5 * f * f;
+  return k * LN2_HI - ((half - (s * (half + r) + k * LN2_LO)) - f);
+}
+
+export function pow(x, y) {
+  if (y === 0) return 1;
+  if (x === 0) return y > 0 ? 0 : Infinity;
+  return exp(y * log(x));
+}
+
+export const asin = (x) => atan2(x, sqrt(1 - x * x));
+export const acos = (x) => atan2(sqrt(1 - x * x), x);
+
+/** Moves a value towards a target by at most `most`. */
+export function approach(value, target, most) {
+  if (Array.isArray(value)) {
+    const gap = sub(target, value);
+    const size = length(gap);
+    return size <= most || size === 0 ? target : add(value, scale(gap, most / size));
+  }
+  const gap = target - value;
+  if (abs(gap) <= most) return target;
+  return gap > 0 ? value + most : value - most;
+}
+
+export const ease = (t) => {
+  const x = clamp(t, 0, 1);
+  return x * x * (3 - 2 * x);
+};
+
+const hash3 = (x, y, z) => {
+  let h = Math.imul(x, 0x27d4eb2d) ^ Math.imul(y, 0x165667b1) ^ Math.imul(z, 0x1b873593);
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
+  h = Math.imul(h ^ (h >>> 12), 0x297a2d39);
+  return (h ^ (h >>> 15)) >>> 0;
+};
+const slope = (h, x, y, z) => {
+  const c = h & 15;
+  const u = c < 8 ? x : y;
+  const v = c < 4 ? y : c === 12 || c === 14 ? x : z;
+  return ((c & 1) === 0 ? u : -u) + ((c & 2) === 0 ? v : -v);
+};
+
+/** Smooth random hills between about -1 and 1 (Perlin noise). */
+export function noise(x, y = 0, z = 0) {
+  const [i, j, k] = [Math.floor(x), Math.floor(y), Math.floor(z)];
+  const [a, b, c] = [x - i, y - j, z - k];
+  const fade = (t) => t * t * t * (t * (t * 6 - 15) + 10);
+  const [u, v, w] = [fade(a), fade(b), fade(c)];
+  const at = (dx, dy, dz) => slope(hash3(i + dx, j + dy, k + dz), a - dx, b - dy, c - dz);
+  const mix = (p, q, t) => p + (q - p) * t;
+  return mix(
+    mix(mix(at(0, 0, 0), at(1, 0, 0), u), mix(at(0, 1, 0), at(1, 1, 0), u), v),
+    mix(mix(at(0, 0, 1), at(1, 0, 1), u), mix(at(0, 1, 1), at(1, 1, 1), u), v),
+    w,
+  );
+}
+
 // Vectors are plain arrays that are never changed in place.
 export const vec2 = (x, y) => [x, y];
 export const vec3 = (x, y, z) => [x, y, z];
-export const add = (a, b) => a.map((v, i) => v + b[i]);
-export const sub = (a, b) => a.map((v, i) => v - b[i]);
-export const scale = (a, n) => a.map((v) => v * n);
-export const shrink = (a, n) => a.map((v) => v / n);
+export const add = (a, b) => (a.length === 2 ? [a[0] + b[0], a[1] + b[1]] : [a[0] + b[0], a[1] + b[1], a[2] + b[2]]);
+export const sub = (a, b) => (a.length === 2 ? [a[0] - b[0], a[1] - b[1]] : [a[0] - b[0], a[1] - b[1], a[2] - b[2]]);
+export const scale = (a, n) => (a.length === 2 ? [a[0] * n, a[1] * n] : [a[0] * n, a[1] * n, a[2] * n]);
+export const shrink = (a, n) => (a.length === 2 ? [a[0] / n, a[1] / n] : [a[0] / n, a[1] / n, a[2] / n]);
 export const part = (a, i, v) => a.map((old, j) => (i === j ? v : old));
-export const dot = (a, b) => a.reduce((sum, v, i) => sum + v * b[i], 0);
+export const dot = (a, b) => (a.length === 2 ? a[0] * b[0] + a[1] * b[1] : a[0] * b[0] + a[1] * b[1] + a[2] * b[2]);
 export const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 export const length = (a) => sqrt(dot(a, a));
 export const normalize = (a) => {
@@ -99,4 +191,86 @@ export const normalize = (a) => {
   return size === 0 ? a : shrink(a, size);
 };
 export const distance = (a, b) => length(sub(a, b));
-export const lerp = (a, b, t) => (Array.isArray(a) ? add(a, scale(sub(b, a), t)) : a + (b - a) * t);
+
+// Rotations are quaternions [x, y, z, w]. Forward is -z, right is +x and up is +y.
+export const STILL = [0, 0, 0, 1];
+export const unit4 = (q) => {
+  const size = sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+  return size === 0 ? STILL : [q[0] / size, q[1] / size, q[2] / size, q[3] / size];
+};
+export const about = (axis, angle) => {
+  const n = normalize(axis);
+  const s = sin(angle / 2);
+  return [n[0] * s, n[1] * s, n[2] * s, cos(angle / 2)];
+};
+export const yaw = (angle) => [0, sin(angle / 2), 0, cos(angle / 2)];
+export const pitch = (angle) => [sin(angle / 2), 0, 0, cos(angle / 2)];
+export const roll = (angle) => [0, 0, sin(angle / 2), cos(angle / 2)];
+export const join = (a, b) => [
+  a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+  a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+  a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+  a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+];
+export const inverse = (q) => [-q[0], -q[1], -q[2], q[3]];
+export const rotate = (q, v) => {
+  const [x, y, z, w] = q;
+  const tx = 2 * (y * v[2] - z * v[1]);
+  const ty = 2 * (z * v[0] - x * v[2]);
+  const tz = 2 * (x * v[1] - y * v[0]);
+  return [v[0] + w * tx + y * tz - z * ty, v[1] + w * ty + z * tx - x * tz, v[2] + w * tz + x * ty - y * tx];
+};
+export const forward = (q) => rotate(q, [0, 0, -1]);
+export const rightward = (q) => rotate(q, [1, 0, 0]);
+export const upward = (q) => rotate(q, [0, 1, 0]);
+
+/** The rotation that faces along `direction` while staying as upright as it can. */
+export function look_along(direction) {
+  const f = normalize(direction);
+  if (f[0] === 0 && f[1] === 0 && f[2] === 0) return STILL;
+  let r = cross(f, [0, 1, 0]);
+  if (dot(r, r) < 1e-12) r = [1, 0, 0];
+  r = normalize(r);
+  const u = cross(r, f);
+  // Columns are right, up and backwards.
+  const [a, b, c] = [r, u, [-f[0], -f[1], -f[2]]];
+  const trace = a[0] + b[1] + c[2];
+  if (trace > 0) {
+    const s = sqrt(trace + 1) * 2;
+    return unit4([(b[2] - c[1]) / s, (c[0] - a[2]) / s, (a[1] - b[0]) / s, s / 4]);
+  }
+  if (a[0] > b[1] && a[0] > c[2]) {
+    const s = sqrt(1 + a[0] - b[1] - c[2]) * 2;
+    return unit4([s / 4, (b[0] + a[1]) / s, (c[0] + a[2]) / s, (b[2] - c[1]) / s]);
+  }
+  if (b[1] > c[2]) {
+    const s = sqrt(1 + b[1] - a[0] - c[2]) * 2;
+    return unit4([(b[0] + a[1]) / s, s / 4, (c[1] + b[2]) / s, (c[0] - a[2]) / s]);
+  }
+  const s = sqrt(1 + c[2] - a[0] - b[1]) * 2;
+  return unit4([(c[0] + a[2]) / s, (c[1] + b[2]) / s, s / 4, (a[1] - b[0]) / s]);
+}
+
+function blend4(a, b, t) {
+  const d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
+  const e = d < 0 ? b.map((v) => -v) : b;
+  const c = min(abs(d), 1);
+  if (c > 0.9995) return unit4(a.map((v, i) => v + (e[i] - v) * t));
+  const angle = acos(c);
+  const s = sin(angle);
+  const p = sin((1 - t) * angle) / s;
+  const q = sin(t * angle) / s;
+  return unit4(a.map((v, i) => v * p + e[i] * q));
+}
+
+// Colours are "#rrggbb" text.
+const channel = (c, i) => parseInt(c.slice(1 + i * 2, 3 + i * 2), 16);
+const pair = (v) => Math.floor(clamp(v, 0, 255) + 0.5).toString(16).padStart(2, '0');
+export const rgb = (r, g, b) => `#${pair(r * 255)}${pair(g * 255)}${pair(b * 255)}`;
+export const colour_number = (c) => (c.length === 7 ? parseInt(c.slice(1), 16) : -1);
+
+export const lerp = (a, b, t) => {
+  if (typeof a === 'string') return `#${[0, 1, 2].map((i) => pair(channel(a, i) + (channel(b, i) - channel(a, i)) * t)).join('')}`;
+  if (!Array.isArray(a)) return a + (b - a) * t;
+  return a.length === 4 ? blend4(a, b, t) : add(a, scale(sub(b, a), t));
+};

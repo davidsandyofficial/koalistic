@@ -1,0 +1,171 @@
+// The 3D world a game plays in: ties its entities to the physics, and answers its questions.
+
+import { waveAt } from './water.js';
+import { MATERIALS, makeMaterial } from './materials.js';
+import { createCloths } from './cloth.js';
+import { createPaths } from './paths.js';
+import { SLOTS, createPhysics, surroundings } from './physics.js';
+import * as solids from './shapes.js';
+
+/** Something the running game did that can't work, such as Crate[12] when there are only ten. */
+export class Trouble extends Error {
+  constructor(label) {
+    super(label);
+    this.label = label;
+  }
+}
+
+const id = (o) => (o ? o.b : -1);
+const own = (a, b) => ({ a: id(a), b: id(b) });
+
+/** What the language's shape and joint functions build. */
+export const makers = {
+  ...solids,
+  joints: {
+    ball: (a, b, at) => ({ kind: 'ball', ...own(a, b), at }),
+    hinge: (a, b, at, axis, from, to) => ({ kind: 'hinge', ...own(a, b), at, axis, ...(from === undefined ? {} : { low: Math.min(from, to ?? Math.PI), high: Math.max(from, to ?? Math.PI) }) }),
+    weld: (a, b, at) => ({ kind: 'weld', ...own(a, b), at }),
+    slider: (a, b, axis) => ({ kind: 'slider', ...own(a, b), axis }),
+    rope: (a, b, length) => ({ kind: 'rope', ...line(a, b), length }),
+    spring: (a, b, length, stiffness, damping) => ({ kind: 'spring', ...line(a, b), length, stiffness, damping }),
+    wheel: (a, at, radius, travel, stiffness, damping) => ({ kind: 'wheel', a: id(a), b: -1, at, radius, travel, stiffness, damping, weight: 20, share: 4 }),
+  },
+};
+const line = (a, b) => (Array.isArray(b) ? { a: id(a), b: -1, point: b } : own(a, b));
+
+/** Finds a material by name, the game's own ones first. */
+export function materialFinder(program) {
+  const made = new Map();
+  const find = (name) => {
+    if (made.has(name)) return made.get(name);
+    if (!Object.hasOwn(program.materials, name)) return MATERIALS.get(name) ?? MATERIALS.get('plastic');
+    made.set(name, MATERIALS.get('plastic')); // in case two materials are like each other
+    const m = makeMaterial(name, program.materials[name], find);
+    made.set(name, m);
+    return m;
+  };
+  return find;
+}
+
+/** Gives a new game its bodies. Games without any get nothing, and stay as light as before. */
+export function setUp(state, program, models) {
+  if (!program.bodyGroups.length && !program.cloths(state).length) return;
+  const bodies = program.bodyGroups.flatMap((g) => state[`$${g}`]);
+  const find = materialFinder(program);
+  bodies.forEach((o, i) => {
+    o.b = i;
+  });
+  const lists = program.joints(state);
+  let n = 0;
+  const links = [];
+  program.jointGroups.forEach((g, k) => {
+    state[`$${g.name}`] = lists[k].map((link, i) => {
+      links.push(link);
+      return Object.assign(Object.create(null), { i, j: n++, group: g.name });
+    });
+  });
+  const wheels = new Map();
+  for (const l of links) if (l.kind === 'wheel') wheels.set(l.a, (wheels.get(l.a) ?? 0) + 1);
+  for (const l of links) if (l.kind === 'wheel') l.share = wheels.get(l.a);
+  const physics = createPhysics(bodies.map((o) => ({ shape: o.$shape, material: find(o.$material), ...(o.$mass === null ? {} : { mass: Math.max(1e-6, o.$mass) }) })), links, models);
+  const cloth = createCloths(program.cloths(state), find);
+  state.world = { physics, bodies, memory: physics.start(bodies), cloth, threads: cloth.start(), paths: createPaths(), env: surroundings(program.world(state), 0) };
+}
+
+/** Moves the world on by one tick. */
+export function moveWorld(state, program) {
+  const { world } = state;
+  const dt = 1 / program.rate;
+  world.env = surroundings(program.world(state), state.t * dt);
+  world.physics.step(world.memory, world.bodies, world.env, dt);
+  world.cloth.step(world.threads, world, dt);
+}
+
+/** Copies the world for a fork of the game, whose entities have already been copied. */
+export function copyWorld(world, state, program) {
+  return { ...world, bodies: program.bodyGroups.flatMap((g) => state[`$${g}`]), memory: world.physics.copy(world.memory), threads: world.cloth.copy(world.threads) };
+}
+
+const plus = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
+const size = (v) => Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+
+/** The functions games call. S is always the state of the game that is running. */
+export const actions = {
+  at(list, i, name) {
+    const found = Number.isInteger(i) ? list[i] : undefined;
+    if (!found) throw new Trouble(`${name}[${Number.isFinite(i) ? Number(i.toFixed(3)) : i}] was used, but there are only ${list.length}, counted from 0`);
+    return found;
+  },
+  mass: (S, o) => S.world.physics.bodies[o.b].mass,
+  jointValue(S, o, field) {
+    const { physics, memory } = S.world;
+    const get = (slot) => physics.joint(memory, o.j, slot);
+    const wheel = physics.links[o.j].kind === 'wheel';
+    if (field === 'angle') return get(wheel ? SLOTS.turned : SLOTS.angle);
+    if (field === 'spin') return get(SLOTS.wheelSpin);
+    if (field === 'broken') return get(SLOTS.cut) !== 0;
+    return get(SLOTS[field]);
+  },
+
+  // --- asking
+  touching(S, a, b) {
+    const { physics, memory } = S.world;
+    if (Array.isArray(b)) return b.some((o) => o !== a && physics.touching(memory, a.b, o.b));
+    return physics.touching(memory, a.b, b.b);
+  },
+  grounded: (S, o) => S.world.physics.grounded(S.world.memory, o.b),
+  impact: (S, o) => S.world.memory.hit[o.b],
+  speed: (S, o) => size(o.$velocity),
+  ray: (S, from, dir, most, skip) => S.world.physics.ray(S.world.bodies, from, dir, most, id(skip)).distance,
+  sees(S, from, o, skip) {
+    const gap = plus(o.$position, from, -1);
+    const far = size(gap);
+    if (far < 1e-6) return true;
+    const hit = S.world.physics.ray(S.world.bodies, from, gap, far, id(skip));
+    return hit.body === -1 || hit.body === o.b;
+  },
+  way: (S, from, to, clearance = 0.4) => S.world.paths.way(S.world, from, to, clearance),
+  water_height(S, at) {
+    const { env } = S.world;
+    if (env.water === null) return -1e6;
+    return env.water + (env.waves.length ? waveAt(env.waves, at[0], at[2], env.time) : 0);
+  },
+
+  // --- acting
+  push(S, o, f, at) {
+    const { force } = S.world.memory;
+    const i = o.b * 6;
+    for (let k = 0; k < 3; k++) force[i + k] += f[k];
+    if (!at) return;
+    const r = plus(at, o.$position, -1);
+    force[i + 3] += r[1] * f[2] - r[2] * f[1];
+    force[i + 4] += r[2] * f[0] - r[0] * f[2];
+    force[i + 5] += r[0] * f[1] - r[1] * f[0];
+  },
+  kick: (S, o, push, at) => S.world.physics.kick(o, o.b, push, at),
+  twist(S, o, t) {
+    for (let k = 0; k < 3; k++) S.world.memory.force[o.b * 6 + 3 + k] += t[k];
+  },
+  walk(S, o, want, grip = 40) {
+    const v = o.$velocity;
+    const gap = [want[0] - v[0], want[2] - v[2]];
+    const far = Math.sqrt(gap[0] * gap[0] + gap[1] * gap[1]);
+    const most = grip * S.dt;
+    if (far < 1e-9) return;
+    const k = far <= most ? 1 : most / far;
+    o.$velocity = [v[0] + gap[0] * k, v[1], v[2] + gap[1] * k];
+  },
+  motor(S, o, speed, torque) {
+    const { physics, memory } = S.world;
+    physics.control(memory, o.j, SLOTS.speed, speed);
+    physics.control(memory, o.j, SLOTS.power, Math.max(0, torque));
+  },
+  slide: (S, o, speed, force) => actions.motor(S, o, speed, force),
+  steer: (S, o, angle) => S.world.physics.control(S.world.memory, o.j, SLOTS.steer, angle),
+  drive: (S, o, torque) => S.world.physics.control(S.world.memory, o.j, SLOTS.drive, torque),
+  brake: (S, o, torque) => S.world.physics.control(S.world.memory, o.j, SLOTS.brake, Math.max(0, torque)),
+  cut: (S, o) => S.world.physics.control(S.world.memory, o.j, SLOTS.cut, 1),
+  play: (S, sound, volume = 1, pitch = 1) => S.events.push({ do: 'play', sound, volume, pitch }),
+  play_at: (S, sound, at, volume = 1, pitch = 1) => S.events.push({ do: 'play', sound, at, volume, pitch }),
+  stop: (S, sound) => S.events.push({ do: 'stop', sound }),
+};

@@ -1,6 +1,6 @@
-// Physical units. A dimension is an exponent list: [metre, kilogram, second, pixel].
+// Physical units. A dimension is an exponent list: [metre, kilogram, second, pixel, kelvin, lumen].
 
-const D = (m = 0, kg = 0, s = 0, px = 0) => [m, kg, s, px];
+const D = (m = 0, kg = 0, s = 0, px = 0, K = 0, lm = 0) => [m, kg, s, px, K, lm];
 
 export const NONE = D();
 
@@ -21,13 +21,24 @@ const UNITS = new Map([
   ['kN', [1000, D(1, 1, -2)]],
   ['J', [1, D(2, 1, -2)]],
   ['W', [1, D(2, 1, -3)]],
+  ['kW', [1000, D(2, 1, -3)]],
   ['Pa', [1, D(-1, 1, -2)]],
+  ['kPa', [1e3, D(-1, 1, -2)]],
+  ['MPa', [1e6, D(-1, 1, -2)]],
+  ['GPa', [1e9, D(-1, 1, -2)]],
+  ['K', [1, D(0, 0, 0, 0, 1)]],
+  ['lm', [1, D(0, 0, 0, 0, 0, 1)]],
+  ['lx', [1, D(-2, 0, 0, 0, 0, 1)]],
   ['px', [1, D(0, 0, 0, 1)]],
   ['rad', [1, D()]],
   ['deg', [Math.PI / 180, D()]],
 ]);
 
-export const isUnitName = (name) => UNITS.has(name);
+// These only mean a unit straight after a number, so games can still use them as names.
+const SOFT = new Set(['K', 'lm', 'lx', 'kW', 'kPa', 'MPa', 'GPa']);
+
+export const isUnitName = (name) => UNITS.has(name) && !SOFT.has(name);
+export const isUnit = (name) => UNITS.has(name);
 export const unitNames = () => [...UNITS.keys()];
 
 export const sameDim = (a, b) => a.every((v, i) => v === b[i]);
@@ -62,6 +73,7 @@ const NAMED = [
   ['W', D(2, 1, -3)],
   ['Pa', D(-1, 1, -2)],
   ['N/m', D(0, 1, -2)],
+  ['N*s', D(1, 1, -1)],
 ];
 
 /** Writes a dimension back as a unit, such as `m/s^2`. */
@@ -75,9 +87,10 @@ export function unitText(dim) {
   if (isPlain(dim)) return '';
   const named = NAMED.find(([, d]) => sameDim(d, dim));
   if (named) return named[0];
-  const base = ['m', 'kg', 's', 'px'];
+  const base = ['m', 'kg', 's', 'px', 'K', 'lm'];
+  const order = [1, 0, 2, 3, 4, 5];
   const part = (i, e) => (e === 1 ? base[i] : `${base[i]}^${e}`);
-  const top = [1, 0, 2, 3].filter((i) => dim[i] > 0).map((i) => part(i, dim[i]));
-  const bottom = [1, 0, 2, 3].filter((i) => dim[i] < 0).map((i) => part(i, -dim[i]));
+  const top = order.filter((i) => dim[i] > 0).map((i) => part(i, dim[i]));
+  const bottom = order.filter((i) => dim[i] < 0).map((i) => part(i, -dim[i]));
   return [top.join('*') || '1', ...bottom].join('/');
 }
