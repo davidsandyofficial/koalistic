@@ -1,0 +1,173 @@
+// Bring a brick house down. Every wall is cut into bricks, and what loses its hold falls.
+game "Wrecking Day" ship
+rate 60 Hz
+input { look: turn, fire, bomb, rebuild }
+
+const SHOTS = 8
+const BOMBS = 2
+const AWAY = 15 m
+
+enum Phase { Ready, Settling, Done }
+
+material Mortar { like = brick; toughness = 26 J/m^2 }
+material Slab { like = concrete; toughness = 60 J/m^2 }
+material Iron { like = iron; color = "#3b3d42"; roughness = 0.4 }
+material Fuse { like = plastic; color = "#c23b2a"; roughness = 0.3 }
+
+state {
+  phase = Phase.Ready
+  bearing = 0
+  rise = 0.16
+  shots = SHOTS
+  bombs = BOMBS
+  fuse = 0 s
+  calm = 0 s
+  best = 0
+  ruined = 0
+}
+keep { best }
+
+body Yard { shape = ground(); material = gravel; fixed = true }
+body Base { shape = box(7 m, 0.3 m, 6 m); material = concrete; position = vec3(0 m, 0.05 m, -AWAY); fixed = true }
+
+// The walls of both floors: front and back have a window each.
+fn floor_of(i: num) -> m { return if i < 4 then 0.2 m else 2.8 m }
+fn wall_at(i: num) -> vec3 m {
+  let side = mod(i, 4)
+  let y = floor_of(i) + 1.2 m
+  if side < 2 { return vec3(0 m, y, -AWAY + (side * 2 - 1) * 1.99 m) }
+  return vec3((side * 2 - 5) * 2.39 m, y, -AWAY)
+}
+body Wall[8] {
+  shape = if mod(index, 4) < 2 then compound(
+    box(1.61 m, 2.4 m, 0.22 m), vec3(-1.695 m, 0 m, 0 m),
+    box(1.61 m, 2.4 m, 0.22 m), vec3(1.695 m, 0 m, 0 m),
+    box(1.78 m, 0.8 m, 0.22 m), vec3(0 m, -0.8 m, 0 m),
+    box(1.78 m, 0.4 m, 0.22 m), vec3(0 m, 1 m, 0 m)
+  ) else box(0.22 m, 2.4 m, 3.76 m)
+  material = Mortar
+  pieces = 36
+  position = wall_at(index)
+  fixed = true
+}
+body Pane[4] {
+  shape = box(1.78 m, 1.2 m, 8 mm)
+  material = glass
+  pieces = 26
+  position = wall_at(floor(index / 2) * 4 + mod(index, 2)) + vec3(0 m, 0.2 m, 0 m)
+  fixed = true
+}
+body Deck[2] {
+  shape = box(5.2 m, 0.2 m, 4.4 m)
+  material = Slab
+  pieces = 24
+  position = vec3(0 m, 2.7 m + index * 2.6 m, -AWAY)
+  fixed = true
+}
+body Chimney { shape = box(0.6 m, 1.2 m, 0.6 m); material = Mortar; pieces = 12; position = vec3(1.6 m, 6 m, -AWAY); fixed = true }
+
+body Shot[8] { shape = sphere(0.13 m); material = Iron; position = vec3(0 m, -5 m, 0 m); active = false }
+body Dynamite { shape = cylinder(0.09 m, 0.34 m); material = Fuse; mass = 3 kg; position = vec3(0 m, -5 m, 0 m); active = false }
+
+fn way() -> vec3 num { return yaw(bearing) * pitch(rise) * vec3(0, 0, -1) }
+fn muzzle() -> vec3 m { return vec3(0 m, 1.5 m, 0 m) + way() * 1 m }
+fn wreckage() -> num {
+  return (sum w in Wall: broken(w)) / 8 * 0.7 + (sum d in Deck: broken(d)) / 2 * 0.3
+}
+
+fn start_over() {
+  for w in Wall { w.active = true; w.fixed = true; w.position = wall_at(w.index); w.facing = yaw(0) }
+  for p in Pane { p.active = true; p.fixed = true; p.position = wall_at(floor(p.index / 2) * 4 + mod(p.index, 2)) + vec3(0 m, 0.2 m, 0 m); p.facing = yaw(0) }
+  for d in Deck { d.active = true; d.fixed = true; d.position = vec3(0 m, 2.7 m + d.index * 2.6 m, -AWAY); d.facing = yaw(0) }
+  Chimney.active = true; Chimney.fixed = true; Chimney.position = vec3(1.6 m, 6 m, -AWAY); Chimney.facing = yaw(0)
+  for q in Shot { q.active = false }
+  Dynamite.active = false
+  phase = Phase.Ready
+  shots = SHOTS
+  bombs = BOMBS
+}
+
+tick {
+  bearing = clamp(bearing - look.x, -0.5, 0.5)
+  rise = clamp(rise + look.y, -0.05, 0.6)
+
+  if fire.pressed and shots > 0 {
+    shots -= 1
+    Shot[shots].active = true
+    Shot[shots].position = muzzle()
+    Shot[shots].velocity = way() * 27 m/s
+    calm = 0 s
+    play(Cannon)
+  }
+  if bomb.pressed and bombs > 0 and not Dynamite.active {
+    bombs -= 1
+    fuse = 3 s
+    Dynamite.active = true
+    Dynamite.position = muzzle()
+    Dynamite.velocity = way() * 17 m/s
+    Dynamite.spin = vec3(6, 0, 2) / 1 s
+    calm = 0 s
+  }
+  if Dynamite.active {
+    fuse -= dt
+    // It goes off when it lands hard, or when the fuse runs out.
+    if fuse <= 0 s or impact(Dynamite) > 3 m/s {
+      blast(Dynamite.position, 1.8 MJ)
+      Dynamite.active = false
+    }
+  }
+
+  ruined = wreckage()
+  best = max(best, ruined)
+  calm += dt
+  if phase == Phase.Ready and shots == 0 and bombs == 0 and calm > 5 s { phase = Phase.Done; play(Fanfare) }
+  if rebuild.pressed { start_over() }
+}
+
+sound Cannon {
+  hiss(180 Hz, 0.35 s, 1)
+  tone("sine", 120 Hz, 45 Hz, 0.3 s, 1)
+}
+music Fanfare {
+  tempo 132
+  once
+  piano "C4 E4 G4 C5"
+}
+
+always "never more than all of it" { ruined <= 1.001 and ruined >= 0 }
+goal "most of the house is down" { ruined > 0.6 }
+
+playtest "one shot does not fell the house, but it does damage" {
+  run 0.5 s
+  expect ruined == 0
+  hold fire for 0.1 s
+  run 3 s
+  expect ruined > 0
+  expect ruined < 0.5
+}
+playtest "rebuilding puts every brick back" {
+  hold bomb for 0.1 s
+  run 4 s
+  expect ruined > 0.02
+  hold rebuild for 0.1 s
+  run 1 s
+  expect ruined == 0
+  expect Wall[0].active
+}
+
+view {
+  camera(vec3(0 m, 2.1 m, 3.2 m) - vec3(way().x, 0, way().z) * 1 m, muzzle() + way() * 12 m)
+  lens(32 mm)
+  sun(34 deg, 205 deg)
+  clouds(0.4)
+  haze(1.6)
+  if Dynamite.active { sparks(Dynamite.position + vec3(0 m, 0.2 m, 0 m), 0.6) }
+}
+hud {
+  crosshair()
+  stat("Down", round(ruined * 100), "%")
+  stat("Best", round(best * 100), "%")
+  stat("Shots", shots)
+  stat("Dynamite", bombs)
+  if phase == Phase.Done { message(round(ruined * 100), "% down"); hint("Press rebuild for a new house") }
+}

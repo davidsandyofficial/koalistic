@@ -695,7 +695,8 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
     if (puffs.length < PUFF_MOST) puffs.push({ age: 0, turn: Math.random() * 6.3, roll: r(), drag: 1, rise: 0, fall: 0, grow: 0, bright: 1, ...p });
   }
   /** Adds dust or sparks where things hit each other. */
-  function strike(at, materialA, materialB, speed) {
+  function strike(where, materialA, materialB, speed) {
+    const at = sub(where, ground);
     const [a, b] = [find(materialA), find(materialB)];
     const loose = [a, b].find((m) => ['sand', 'soil', 'snow', 'gravel', 'grass'].includes(m.pattern));
     if (loose && speed > 1) {
@@ -705,7 +706,50 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
       for (let i = 0; i < Math.min(24, speed * 3); i++) emit({ kind: 2, at, v: [r() * speed, Math.random() * speed * 0.7, r() * speed], life: 0.25 + Math.random() * 0.4, size: 0.009, hue: [1, 0.55, 0.2, 1], bright: 60, fall: 9.8, drag: 0.4 });
     }
   }
+  const flashes = []; // light from explosions, which is gone in a moment
+  const some = (from, to) => from + (to - from) * Math.random();
+  /** Dust and chips from a thing that breaks, or the fire and smoke of an explosion. */
+  function burst(e) {
+    const at = sub(e.at, ground);
+    const away = () => {
+      const [y, a] = [some(-1, 1), some(0, 2 * Math.PI)];
+      const f = Math.sqrt(1 - y * y);
+      return [f * Math.cos(a), y, f * Math.sin(a)];
+    };
+    if (e.do === 'blast') {
+      const k = Math.min(6, Math.cbrt(e.energy / 6e5));
+      flashes.push({ at: [at[0], at[1] + 0.4 * k, at[2]], power: 4e6 * k * k, age: 0, long: 0.16 + 0.12 * k });
+      for (let i = 0; i < 70; i++) {
+        const d = away();
+        const v = some(2, 11) * k;
+        emit({ kind: 1, at: at.map((x, n) => x + d[n] * 0.3 * k), v: [d[0] * v, Math.abs(d[1]) * v * 0.9 + k, d[2] * v], life: some(0.25, 0.8) * (0.6 + 0.4 * k), size: some(0.35, 0.8) * k, grow: 0.9 * k, hue: [1, 1, 1, 1], bright: 26, rise: 2, drag: 4.5 });
+      }
+      for (let i = 0; i < 60; i++) {
+        const d = away();
+        const v = some(1, 7) * k;
+        const c = some(0.05, 0.16);
+        emit({ kind: 0, at: at.map((x, n) => x + d[n] * 0.4 * k), v: [d[0] * v, Math.abs(d[1]) * v * 0.8 + 0.8 * k, d[2] * v], life: some(2.2, 5.5), size: some(0.3, 0.7) * k, grow: 0.55 * k, hue: [c, c * 0.95, c * 0.9, 0.55], rise: 0.7, drag: 2.2 });
+      }
+      for (let i = 0; i < 90; i++) {
+        const d = away();
+        const v = some(6, 26) * Math.sqrt(k);
+        emit({ kind: 2, at, v: [d[0] * v, Math.abs(d[1]) * v, d[2] * v], life: some(0.4, 1.3), size: 0.012 + 0.006 * k, hue: [1, 0.55, 0.2, 1], bright: 90, fall: 9.8, drag: 0.7 });
+      }
+      return;
+    }
+    const m = find(e.material);
+    const c = linear(e.color ?? m.color).map((v) => Math.min(0.9, v * 1.25 + 0.03));
+    const across = Math.min(1.6, 0.5 * Math.sqrt(e.area) + e.size * 0.5);
+    const speed = Math.min(6, 0.6 + 0.35 * Math.sqrt(e.energy / 100));
+    const glass = m.clear > 0.3;
+    const dusty = glass ? 0.05 : m.pattern === 'wood' ? 0.25 : m.metal ? 0 : 1;
+    const spot = () => at.map((v) => v + r() * across);
+    for (let i = 0; i < Math.min(60, (10 + 26 * e.area) * dusty); i++) emit({ kind: 0, at: spot(), v: [r() * speed, some(-0.1, 0.5) * speed, r() * speed], life: some(0.9, 3), size: some(0.08, 0.2) * (1 + across), grow: 0.35, hue: [...c, 0.4], drag: 2.4, fall: 0.25 });
+    for (let i = 0; i < Math.min(80, 14 + 5 * e.count); i++) emit({ kind: glass ? 2 : 0, at: spot(), v: [r() * speed * 2, some(0, 1.2) * speed, r() * speed * 2], life: some(0.5, 1.1), size: some(0.006, 0.016), hue: glass ? [0.8, 0.95, 1, 1] : [...c, 1], bright: 1.6, fall: 9.8, drag: 0.5 });
+  }
   function moveParticles(scene, dt) {
+    for (const f of flashes) f.age += dt;
+    while (flashes.length && flashes[0].age > flashes[0].long) flashes.shift();
     const steady = (key, rate, make) => {
       const n = (owed.get(key) ?? 0) + rate * dt;
       owed.set(key, n % 1);
@@ -799,7 +843,7 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
     const move = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, ...by, 1];
     if (before) before = { ...before, eye: sub(before.eye, by), steady: times(before.steady, move), view: times(before.view, move), S: before.S.map((m) => times(m, move)) };
     for (const m of was.values()) [m[3], m[7], m[11]] = [m[3] - by[0], m[7] - by[1], m[11] - by[2]];
-    for (const p of puffs) p.at = sub(p.at, by);
+    for (const p of [...puffs, ...flashes]) p.at = sub(p.at, by);
   }
   const kit = { define: (name, sources) => extra.set(name, sources), use, set, bind, texture, triangle, target, holding, mark: (n) => (n === undefined ? unitNext : (unitNext = n)) };
 
@@ -840,7 +884,7 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
     }
 
     // Lights: the brightest and nearest first.
-    const lamps = [...scene.lamps.map((l) => ({ ...l, d: Math.hypot(...sub(l.at, eye)) })), ...scene.fire.map((f, i) => ({ at: [f.at[0], f.at[1] + f.size * 0.6, f.at[2]], power: 2600 * f.size * f.size * (0.85 + 0.3 * Math.sin(scene.time * 13 + i * 7) * Math.sin(scene.time * 23.7 + i)), warmth: 1900, d: Math.hypot(...sub(f.at, eye)) }))]
+    const lamps = [...scene.lamps.map((l) => ({ ...l, d: Math.hypot(...sub(l.at, eye)) })), ...scene.fire.map((f, i) => ({ at: [f.at[0], f.at[1] + f.size * 0.6, f.at[2]], power: 2600 * f.size * f.size * (0.85 + 0.3 * Math.sin(scene.time * 13 + i * 7) * Math.sin(scene.time * 23.7 + i)), warmth: 1900, d: Math.hypot(...sub(f.at, eye)) })), ...flashes.map((f) => ({ at: f.at, power: f.power * (1 - f.age / f.long) ** 2, warmth: 3200, d: Math.hypot(...sub(f.at, eye)) }))]
       .sort((a, b) => b.power / (4 + b.d * b.d) - a.power / (4 + a.d * a.d)).slice(0, 12);
     const spotAt = lamps.findIndex((l) => l.direction);
 
@@ -1288,6 +1332,7 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
   return {
     render,
     strike,
+    burst,
     gl,
     get quality() {
       return qualityNames.find((n) => LEVELS[n] === level);

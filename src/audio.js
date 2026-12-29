@@ -1,7 +1,8 @@
 // Plays a game's sounds in the browser: knocks from the physics, sounds the game asks for,
 // engines, music, and where each one is in the world.
 
-import { echo, playDrum, playNote, readMusic, renderSound, scrape, strike } from './synth.js';
+import { muffle, roomAround } from './hearing.js';
+import { boom, crash, echo, playDrum, playNote, readMusic, renderSound, scrape, strike } from './synth.js';
 
 const SOUND_SPEED = 343; // m/s
 const VOICES = 28;
@@ -35,16 +36,56 @@ export function createAudio(program, find, loadFile) {
     out = ctx.createGain();
     out.gain.value = loud ? 0.9 : 0;
     out.connect(press).connect(ctx.destination);
-    room = ctx.createConvolver();
-    const [l, r] = echo(1.1, 0.45, { rate: ctx.sampleRate });
-    const b = ctx.createBuffer(2, l.length, ctx.sampleRate);
-    b.copyToChannel(l, 0);
-    b.copyToChannel(r, 1);
-    room.buffer = b;
-    const back = ctx.createGain();
-    back.gain.value = 0.16;
-    room.connect(back).connect(out);
+    room = ctx.createGain();
+    ring(1.1, 0.16);
     return undefined;
+  }
+
+  // The echo of the place the listener is in. Moving into another place fades one into the next.
+  const LENGTHS = [0.15, 0.3, 0.5, 0.8, 1.2, 1.8, 2.7, 4, 6];
+  let ringing = null;
+  function ring(seconds, wet) {
+    const length = LENGTHS.reduce((a, b) => (Math.abs(Math.log(b / seconds)) < Math.abs(Math.log(a / seconds)) ? b : a));
+    const now = ctx.currentTime;
+    if (ringing?.length !== length) {
+      const old = ringing;
+      const wall = ctx.createConvolver();
+      const key = `echo/${length}`;
+      if (!buffers.has(key)) {
+        const [l, r] = echo(length, 0.45, { rate: ctx.sampleRate });
+        const b = ctx.createBuffer(2, l.length, ctx.sampleRate);
+        b.copyToChannel(l, 0);
+        b.copyToChannel(r, 1);
+        buffers.set(key, b);
+      }
+      wall.buffer = buffers.get(key);
+      const back = ctx.createGain();
+      back.gain.value = 0;
+      room.connect(wall).connect(back).connect(out);
+      ringing = { length, wall, back };
+      if (old) {
+        old.back.gain.setTargetAtTime(0, now, 0.15);
+        setTimeout(() => {
+          room.disconnect(old.wall);
+          old.back.disconnect();
+        }, 1200);
+      }
+    }
+    ringing.back.gain.setTargetAtTime(wet, now, 0.25);
+  }
+
+  // What stands between each place and the ear. Close enough is good enough, so it is remembered.
+  let near = null;
+  const heard = new Map();
+  function inTheWay(at) {
+    if (!near || !at) return { gain: 1, cut: 20000 };
+    const key = [...at, ...ears.at].map((v) => Math.round(v * 1.4)).join();
+    let h = heard.get(key);
+    if (!h || ctx.currentTime - h.when > 0.4) {
+      if (heard.size > 300) heard.clear();
+      heard.set(key, (h = { ...muffle(near, ears.at, at), when: ctx.currentTime }));
+    }
+    return h;
   }
 
   const buffer = (key, make) => {
@@ -84,6 +125,8 @@ export function createAudio(program, find, loadFile) {
 
   function once(b, { at, volume = 1, pitch = 1, cut = null, music = false }) {
     if (voices >= VOICES && !music) return null;
+    const between = inTheWay(at);
+    if (between.gain < 1) [volume, cut] = [volume * between.gain, Math.min(cut ?? 20000, between.cut)];
     const src = ctx.createBufferSource();
     src.buffer = b;
     src.playbackRate.value = Math.min(8, Math.max(0.1, pitch));
@@ -93,7 +136,7 @@ export function createAudio(program, find, loadFile) {
     if (cut) {
       const f = ctx.createBiquadFilter();
       f.type = 'lowpass';
-      f.frequency.value = cut;
+      f.frequency.value = Math.min(cut, 20000);
       node = src.connect(f);
     }
     node.connect(gain);
@@ -186,13 +229,15 @@ export function createAudio(program, find, loadFile) {
       loops.set(key, l);
     }
     const now = ctx.currentTime;
+    const between = inTheWay(at);
+    if (between.gain < 1) [volume, cut] = [volume * between.gain, Math.min(cut ?? 16000, between.cut)];
     // The pitch rises as a thing comes closer and drops as it leaves (the Doppler effect).
     const far = at ? Math.hypot(...at.map((v, i) => v - ears.at[i])) : 0;
     const towards = l.far === null || !ears.dt ? 0 : Math.max(-120, Math.min(120, (l.far - far) / ears.dt));
     l.far = far;
     l.src.playbackRate.setTargetAtTime(Math.min(8, Math.max(0.05, pitch * (SOUND_SPEED / (SOUND_SPEED - towards)))), now, 0.05);
     l.g.gain.setTargetAtTime(volume, now, 0.05);
-    l.f.frequency.setTargetAtTime(cut ?? 16000, now, 0.05);
+    l.f.frequency.setTargetAtTime(Math.min(cut ?? 16000, 20000), now, 0.05);
     if (at) l.move(at);
     wanted.add(key);
   }
@@ -226,6 +271,7 @@ export function createAudio(program, find, loadFile) {
     }
   }
 
+  let sounded = 0;
   return {
     start,
     get on() {
@@ -241,8 +287,18 @@ export function createAudio(program, find, loadFile) {
     /** Sounds the game asked for with play, play_at and stop. */
     events(list) {
       if (ctx?.state !== 'running') return;
+      let crashes = 0;
       for (const e of list) {
-        if (Object.hasOwn(program.music, e.sound)) {
+        if (e.do === 'break') {
+          if ((crashes += 1) > 3) continue;
+          const m = find(e.material);
+          const [size, count] = [Math.min(1.2, Math.round(e.size * 12) / 12 || 0.05), Math.min(48, 4 * Math.ceil(e.count / 4))];
+          const loud = Math.min(2.4, 0.35 + 0.22 * Math.log10(1 + e.energy) * Math.sqrt(size + 0.2));
+          once(buffer(`crash/${m.name}/${size}/${count}`, () => crash(m, size, count, { rate: ctx.sampleRate })), { at: e.at, volume: loud, pitch: 0.92 + Math.random() * 0.16 });
+        } else if (e.do === 'blast') {
+          const step = 10 ** (Math.round(Math.log10(Math.max(10, e.energy)) * 2) / 2);
+          once(buffer(`boom/${step}`, () => boom(step, { rate: ctx.sampleRate })), { at: e.at, volume: Math.min(3, 0.9 + 0.35 * Math.log10(step / 1000)), pitch: 0.95 + Math.random() * 0.1 });
+        } else if (Object.hasOwn(program.music, e.sound)) {
           if (e.do === 'stop') song(e.sound, false);
           else if (!songs.has(e.sound)) song(e.sound, true, e.volume);
         } else if (e.do === 'play') {
@@ -255,8 +311,14 @@ export function createAudio(program, find, loadFile) {
       if (ctx?.state === 'running') touch(world);
     },
     /** Once a frame: where the listener is, and what should keep sounding. */
-    frame(scene, eye, forward, dt) {
+    frame(scene, eye, forward, dt, world = null) {
       if (ctx?.state !== 'running') return;
+      near = world;
+      if (world && (sounded -= dt) <= 0) {
+        sounded = 0.5;
+        const { seconds, wet } = roomAround(world, eye);
+        ring(seconds, wet * 0.6);
+      }
       const jumped = Math.hypot(...eye.map((v, i) => v - ears.at[i])) > 5;
       ears = { at: eye.slice(), dt: jumped ? 0 : dt };
       const L = ctx.listener;

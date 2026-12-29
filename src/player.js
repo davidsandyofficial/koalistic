@@ -149,6 +149,8 @@ export function playGame(home, program, { models, loadFile, connect, seed, quali
   let orbit = { turn: 0.6, tilt: 0.35 };
   let eye = null;
   let aim = null;
+  let shaking = 0; // from things that break or blow up nearby
+  const calm = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   let before = null;
   let now = null;
   let owed = 0;
@@ -403,6 +405,14 @@ export function playGame(home, program, { models, loadFile, connect, seed, quali
       sim = match.sim;
     } else sim.step(inputs);
     audio.events(sim.events);
+    for (const e of sim.events) {
+      if (e.do !== 'break' && e.do !== 'blast') continue;
+      renderer?.burst(e);
+      // Big hits close by shake the camera.
+      const far = eye ? Math.hypot(...e.at.map((v, i) => v - eye[i])) : 20;
+      const force = e.do === 'blast' ? Math.cbrt(e.energy / 6e5) * 0.5 : Math.min(0.12, e.energy / 60000);
+      shaking = Math.min(0.6, shaking + force / (1 + (far * far) / 60));
+    }
     if (sim.state.world) {
       audio.touch(sim.state.world);
       const { memory: m, physics } = sim.state.world;
@@ -538,9 +548,18 @@ export function playGame(home, program, { models, loadFile, connect, seed, quali
     now ??= sim.scene(me);
     const scene = running && !watch ? blend(before, now, Math.min(1, owed * program.rate)) : now;
     look(scene, dt);
-    renderer.render(scene, { eye, target: aim }, dt);
+    shaking *= Math.exp(-dt * 5.5);
+    let [from, to] = [eye, aim];
+    if (shaking > 0.002 && !calm) {
+      const t = performance.now() / 1000;
+      const sway = (k) => (Math.sin(t * 31 + k * 2.1) + Math.sin(t * 47 + k * 4.7)) * shaking * 0.12;
+      const l = Math.hypot(...aim.map((v, i) => v - eye[i])) || 1;
+      from = eye.map((v, i) => v + sway(i) * 0.4);
+      to = aim.map((v, i) => v + sway(i + 3) * l * 0.25);
+    }
+    renderer.render(scene, { eye: from, target: to }, dt);
     const l = Math.hypot(...aim.map((v, i) => v - eye[i])) || 1;
-    audio.frame(scene, eye, aim.map((v, i) => (v - eye[i]) / l), dt);
+    audio.frame(scene, eye, aim.map((v, i) => (v - eye[i]) / l), dt, sim.state.world);
     showWords(scene);
   }
 

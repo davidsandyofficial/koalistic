@@ -77,6 +77,52 @@ function level(out, most) {
   return out;
 }
 
+/** A thing going to pieces: many knocks of smaller and smaller bits, over a crunch. */
+export function crash(m, size, count, { rate = RATE } = {}) {
+  const next = noiseFrom(Math.round(size * 977) + count);
+  const any = () => Math.abs(next()) % 1;
+  const long = Math.min(2.2, 0.55 + 0.028 * count + size * 0.8);
+  const out = new Float32Array(Math.ceil((long + 0.5) * rate));
+  const bits = [1, 0.62, 0.4, 0.26].map((k, i) => strike(m, Math.max(0.012, size * k), { seed: i + 2, rate }));
+  const n = Math.min(60, 6 + count);
+  for (let i = 0; i < n; i++) {
+    // Most come down at once, and a few stragglers after.
+    const at = Math.floor(any() * any() * long * rate);
+    const bit = bits[Math.min(3, Math.floor(any() * 4))];
+    const k = (0.35 + 0.65 * any()) * (1 - (0.75 * at) / (long * rate));
+    const step = 0.8 + 0.5 * any();
+    for (let j = 0; at + j < out.length && j * step < bit.length - 1; j++) out[at + j] += bit[Math.floor(j * step)] * k;
+  }
+  const cut = Math.min(0.85, 0.05 + Math.max(0, Math.log10(m.stiff) - 7) * 0.16);
+  const crunch = m.clear > 0.3 ? 0.25 : 1.1;
+  let low = 0;
+  for (let i = 0; i < out.length; i++) {
+    low += (next() - low) * cut;
+    out[i] += low * crunch * Math.exp((-i / rate) * (m.clear > 0.3 ? 16 : 5 / (0.4 + size)));
+  }
+  return level(out, 0.85);
+}
+
+/** An explosion of so many joules. Bigger ones are deeper and roll on for longer. */
+export function boom(energy, { rate = RATE } = {}) {
+  const scale = Math.cbrt(Math.max(1, energy) / 2000);
+  const long = Math.min(5, 0.55 * scale ** 0.6);
+  const next = noiseFrom(4177);
+  const out = new Float32Array(Math.ceil(long * 1.3 * rate));
+  const deep = Math.max(24, 95 / scale ** 0.45);
+  let [a, b, turn] = [0, 0, 0];
+  for (let i = 0; i < out.length; i++) {
+    const t = i / rate;
+    const fall = Math.exp((-4.2 * t) / long);
+    const cut = Math.min(0.5, (0.02 + 0.28 * Math.exp(-t * 26)) / scale ** 0.35);
+    a += (next() - a) * cut;
+    b += (a - b) * cut;
+    turn += (TAU * deep * (0.45 + 1.4 * Math.exp((-t * 9) / scale ** 0.4))) / rate;
+    out[i] = Math.tanh(b * 5 * fall + Math.sin(turn) * Math.exp((-3.2 * t) / long) * 1.3) * Math.min(1, i / (0.0015 * rate));
+  }
+  return level(out, 0.95);
+}
+
 /** The hiss and rumble of sliding or rolling on a surface, as a loop. */
 export function scrape(m, { rate = RATE } = {}) {
   const N = Math.round(rate * 1.6);

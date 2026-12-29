@@ -15,7 +15,9 @@ const USED = 0.1; // share of a hit's energy that ends up in cracks; most become
 const FIBRES = 8; // how much harder wood is to break across the grain than along it
 const TOUCH = 0.03; // m, fixed things this close hold each other
 const MOST = 200; // pieces in one thing
+/** The cube root, from sums that every computer does alike. */
 const cube = (x) => {
+  if (!(x > 0)) return 0;
   let y = x > 1 ? x / 2 : 1;
   for (let i = 0; i < 40; i++) y = (2 * y + x / (y * y)) / 3;
   return y;
@@ -213,7 +215,7 @@ function lots(g, members, cracks) {
  * One hit on one body. `energy` is in joules, `size` how big the thing that hits is.
  * Gives the joules it took to break something loose, or 0 when nothing came loose.
  */
-export function strike(S, i, { at, energy, size = 0.05 }, before) {
+export function strike(S, i, { at, energy, size = 0.05, within = 0 }, before) {
   const { world } = S;
   const g = groupAt(world, i);
   const o = world.bodies[i];
@@ -227,7 +229,7 @@ export function strike(S, i, { at, energy, size = 0.05 }, before) {
   const inside = new Uint8Array(g.count);
   for (const k of members) inside[k] = 1;
   let budget = energy * USED;
-  const reach = size + g.size * (0.8 + 0.5 * cube(1 + budget / g.usual)); // fast hits punch holes
+  const reach = within || size + g.size * (0.8 + 0.5 * cube(1 + budget / g.usual)); // fast hits punch holes
   // Whatever is hit feels it, however big its pieces are.
   let first = members[0];
   const gap = (k) => {
@@ -241,7 +243,7 @@ export function strike(S, i, { at, energy, size = 0.05 }, before) {
     const d = sub(l.at, spot);
     if (g.grain >= 0) d[g.grain] *= 0.35; // wood splits a long way along its grain
     const far = sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
-    if (far <= reach || l.a === first || l.b === first) near.push([far * (0.85 + 0.3 * ((n * 0.6180339887) % 1)), n]);
+    if (far <= reach || (!within && (l.a === first || l.b === first))) near.push([far * (0.85 + 0.3 * ((n * 0.6180339887) % 1)), n]);
   });
   near.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   let spent = 0;
@@ -433,11 +435,9 @@ export const breakActions = {
     if (world.breaks) {
       for (const o of world.bodies.slice()) {
         if (!there(o) || world.breaks.of[o.b] < 0) continue;
-        const { solid } = world.physics.what(o, o.b);
-        const d = sub(at, o.$position);
-        const l = sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
-        const k = l > solid.radius * 0.6 ? (solid.radius * 0.6) / l : 1;
-        strike(S, o.b, { at: [o.$position[0] + d[0] * k, o.$position[1] + d[1] * k, o.$position[2] + d[2] * k], energy: share(o), size: solid.radius });
+        // A blast tears a hole of a certain size, smaller in tougher things.
+        const { tough } = world.physics.what(o, o.b).material;
+        strike(S, o.b, { at, energy: share(o), within: 1.6 * cube(energy / 1e6) * sqrt(cube(40 / tough)) });
       }
     }
     for (const o of world.bodies) {

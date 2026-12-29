@@ -26,6 +26,7 @@ const JOINT_HERTZ = 60;
 const JOINT_DAMPING = 2;
 const FASTEST_PUSH = 3; // m/s, how fast overlapping things are moved apart
 const BOUNCE_FROM = 0.25; // m/s, gentler touches don't bounce
+const MANY = 350; // contacts
 const CRUMBLED = 0.97;
 const BREAK_FROM = 0.5; // m/s, gentler touches break nothing
 const SLEEP_AFTER = 0.5; // s
@@ -103,6 +104,8 @@ export function createPhysics(defs, links = [], models = new Map()) {
     return { solid: s, material: d.material, mass, I, invI: I && invert(I) };
   });
   const fragile = defs.map((d) => d.breaks === true);
+  // Rubble grinds to a halt sooner than whole things do, and a heap of it must not twitch for ever.
+  const calmBelow = defs.map((d) => (d.shape.kind === 'shard' ? 0.12 : SLEEP_BELOW));
 
   // Working space, filled at the start of every tick and never remembered.
   const px = new Float64Array(N * 3);
@@ -522,8 +525,8 @@ export function createPhysics(defs, links = [], models = new Map()) {
 
   function step(state, list, env, dt, breaker) {
     load(state, list, env);
-    const substeps = min(16, max(2, Math.ceil(dt * SMALL_STEP - 1e-6)));
-    const h = dt / substeps;
+    let substeps = min(16, max(2, Math.ceil(dt * SMALL_STEP - 1e-6)));
+    let h = dt / substeps;
     const contacts = [];
     const touches = new Map();
     const memory = new Map();
@@ -585,6 +588,8 @@ export function createPhysics(defs, links = [], models = new Map()) {
       const blows = blowsIn(live, dt + h); // the last substep already braces for the next one
       if (blows.length && breaker(blows)) return true; // the world has changed, so begin the tick again
     }
+    // A great heap is shaken half as finely, which nobody can see and every phone can feel.
+    if (live.length > MANY && substeps >= 8) [substeps, h] = [substeps / 2, h * 2];
     for (const c of live) for (const i of [c.a, c.b]) free[i] = 0;
     currentH = h;
     prepareJoints(state);
@@ -659,7 +664,7 @@ export function createPhysics(defs, links = [], models = new Map()) {
     return false;
   }
 
-  const moves = (i) => awake[i] === 1 && sq(vl[i * 3]) + sq(vl[i * 3 + 1]) + sq(vl[i * 3 + 2]) + (sq(wl[i * 3]) + sq(wl[i * 3 + 1]) + sq(wl[i * 3 + 2])) * sq(min(1, bodies[i].solid.radius)) > SLEEP_BELOW * SLEEP_BELOW;
+  const moves = (i) => awake[i] === 1 && sq(vl[i * 3]) + sq(vl[i * 3 + 1]) + sq(vl[i * 3 + 2]) + (sq(wl[i * 3]) + sq(wl[i * 3 + 1]) + sq(wl[i * 3 + 2])) * sq(min(1, bodies[i].solid.radius)) > sq(calmBelow[i]);
 
   // --- contacts -------------------------------------------------------------------------
 
@@ -986,16 +991,28 @@ export function createPhysics(defs, links = [], models = new Map()) {
     for (const c of live) if (im[c.a] && im[c.b]) unite(c.a, c.b);
     for (const j of work) if (j.a >= 0 && j.b >= 0 && im[j.a] && im[j.b]) unite(j.a, j.b);
     const calm = new Float64Array(N).fill(Infinity);
+    const crowd = new Int32Array(N); // pieces of rubble in each heap, and how many of them still twitch
+    const twitchy = new Int32Array(N);
     for (let i = 0; i < N; i++) {
       if (awake[i] !== 1) continue;
       const r = min(1, bodies[i].solid.radius);
       const speed = max(sqrt(sq(vl[i * 3]) + sq(vl[i * 3 + 1]) + sq(vl[i * 3 + 2])), r * sqrt(sq(wl[i * 3]) + sq(wl[i * 3 + 1]) + sq(wl[i * 3 + 2])));
-      state.still[i] = speed < SLEEP_BELOW && !free[i] ? state.still[i] + dt : 0;
+      state.still[i] = speed < calmBelow[i] && !free[i] ? state.still[i] + dt : 0;
       const g = find(i);
+      if (calmBelow[i] > SLEEP_BELOW) {
+        crowd[g]++;
+        if (state.still[i] < SLEEP_AFTER) {
+          twitchy[g]++;
+          if (speed < 0.4 && !free[i]) continue;
+        }
+      }
       calm[g] = min(calm[g], state.still[i]);
     }
     for (let i = 0; i < N; i++) {
-      if (awake[i] !== 1 || calm[find(i)] < SLEEP_AFTER) continue;
+      if (awake[i] !== 1) continue;
+      const g = find(i);
+      // One stone that rocks must not keep a whole heap awake.
+      if (calm[g] < SLEEP_AFTER || twitchy[g] > crowd[g] / 25) continue;
       state.group[i] = find(i);
       vl.fill(0, i * 3, i * 3 + 3);
       wl.fill(0, i * 3, i * 3 + 3);

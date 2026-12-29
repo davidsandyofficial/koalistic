@@ -136,7 +136,7 @@ playtest "you can walk and jump" {
 ## Rules of the language
 
 - One statement per line, or separate them with `;`. Comments start with `//`. Sections can come in any order.
-- Units follow a number: `3 m`, `9.81 m/s^2`, `45 deg`, `800 lm`. No spaces inside a compound unit. Units: m mm cm km ft inch kg g s ms h Hz N kN J kJ W kW Pa kPa MPa GPa K lm lx px rad deg.
+- Units follow a number: `3 m`, `9.81 m/s^2`, `45 deg`, `800 lm`. No spaces inside a compound unit. Units: m mm cm km ft inch kg g s ms h Hz N kN J kJ MJ W kW Pa kPa MPa GPa K lm lx px rad deg.
 - `+ - < > ==` and assignment need matching units. `*` and `/` combine units. A plain `0` fits any unit. Angles are plain numbers, but a literal angle needs `deg` or `rad`.
 - In 3D: x is right, y is up, and forward is -z. Positions are in metres and are the centre of a thing.
 - Types: a unit such as `m/s`, or `num`, `bool`, `color`, `rot`, `vec2 m`, `vec3 m/s`, the name of an enum, or the name of a body or entity.
