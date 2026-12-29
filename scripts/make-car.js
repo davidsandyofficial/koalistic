@@ -224,7 +224,7 @@ function putSkin(name, mesh, f, lift = 0, inward = false) {
   put(name, points, normals, inward ? faces.map(([a, b, c]) => [a, c, b]) : faces);
 }
 /** A pipe along points, round or flattened. */
-function pipe(name, path, r, { sides = 8, flat = 1, up = [0, 1, 0], closed = false } = {}) {
+function pipe(name, path, r, { sides = 6, flat = 1, up = [0, 1, 0], closed = false } = {}) {
   const [points, normals, faces] = [[], [], []];
   const n = path.length;
   path.forEach((p, i) => {
@@ -344,7 +344,7 @@ function solid(name, f, low, high, cell) {
 
 // --- putting the car together --------------------------------------------------------------------------
 
-let shell = skin(body, [-0.92, 0.1, -2.12], [0.92, 1.32, 2.14], 0.034);
+let shell = skin(body, [-0.92, 0.1, -2.12], [0.92, 1.32, 2.14], 0.045);
 const rounded = (r, ...sides) => sides.reduce((a, b) => meet_(a, b, r) ); // smallest of several, with round corners
 const inset = (...sides) => -rounded(0.09, ...sides.map((s) => -s));
 
@@ -383,7 +383,7 @@ for (const g of [windscreen, rearScreen, sideGlass]) {
   let pane;
   [pane, shell, seam] = cut(shell, g, body);
   panes.push(pane);
-  for (const { line, closed } of chain(seam)) pipe('chrome', line, 0.0068, { sides: 6, closed });
+  for (const { line, closed } of chain(seam)) pipe('chrome', line, 0.0068, { sides: 5, closed });
 }
 // The bar between door glass and quarter glass.
 for (const s of [-1, 1]) {
@@ -433,7 +433,7 @@ for (const s of [-1, 1]) {
   const m = onTop(0.6, 0.6);
   pipe('chrome', [m, add(m, [s * 0.02, 0.05, -0.005]), add(m, [s * 0.05, 0.085, -0.01])], 0.006, { sides: 6 });
   const c = add(m, [s * 0.085, 0.105, -0.015]);
-  solid('chrome', (p) => (hypot((p[0] - c[0]) / 0.066, (p[1] - c[1]) / 0.043, (p[2] - c[2] - 0.012) / 0.05) - 1) * 0.043, add(c, [-0.09, -0.07, -0.06]), add(c, [0.09, 0.07, 0.09]), 0.011);
+  solid('chrome', (p) => (hypot((p[0] - c[0]) / 0.066, (p[1] - c[1]) / 0.043, (p[2] - c[2] - 0.012) / 0.05) - 1) * 0.043, add(c, [-0.09, -0.07, -0.06]), add(c, [0.09, 0.07, 0.09]), 0.016);
 }
 // Bumpers: slim blades that follow the ends of the body, on short irons.
 for (const [end, way, y, wide, long] of [[1.655, 1, 0.335, 0.735, 0.49], [-1.65, -1, 0.385, 0.75, 0.47]]) {
@@ -473,10 +473,10 @@ for (const s of [-1, 1]) {
 }
 
 // Inside: floor, dashboard, seats and a wheel.
-solid('lining', block([0, 0.5, -0.45], [0.6, 0.24, 1.05], 0.05), [-0.66, 0.2, -1.6], [0.66, 0.8, 0.7], 0.06);
+solid('lining', block([0, 0.5, -0.45], [0.6, 0.24, 1.05], 0.05), [-0.66, 0.2, -1.6], [0.66, 0.8, 0.7], 0.09);
 {
   const dash = (p) => join_(block([0, 0.79, 0.36], [0.545, 0.06, 0.13], 0.05)(p), block([0, 0.72, 0.3], [0.13, 0.14, 0.2], 0.04)(p), 0.05);
-  solid('leather', dash, [-0.66, 0.5, 0.05], [0.66, 0.92, 0.6], 0.03);
+  solid('leather', dash, [-0.66, 0.5, 0.05], [0.66, 0.92, 0.6], 0.045);
 }
 for (const s of [-1, 1]) {
   const seat = (p) => {
@@ -488,7 +488,7 @@ for (const s of [-1, 1]) {
     const pleat = 0.004 * abs(sin(q[0] * 62)) * ease((0.15 - abs(q[0])) / 0.02);
     return join_(cushion, rest, 0.05) + pleat;
   };
-  solid('leather', seat, [s * 0.3 - 0.25, 0.54, -0.86], [s * 0.3 + 0.25, 1.14, 0.04], 0.02);
+  solid('leather', seat, [s * 0.3 - 0.25, 0.54, -0.86], [s * 0.3 + 0.25, 1.14, 0.04], 0.03);
 }
 {
   const [middle, tilt] = [[0.3, 0.9, 0.12], unit([0, 0.42, -1])];

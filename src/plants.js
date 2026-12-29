@@ -179,7 +179,7 @@ function tussock(seed, blades, steps, thick) {
       const t = s / steps;
       const p = along(along(root, out, long * spread * (0.32 * t + 0.62 * t * t)), [0, 1, 0], long * (1.05 * t - (0.12 + 0.52 * spread) * t * t));
       const n = unit([out[0] * 0.55, 0.75, out[2] * 0.55]);
-      if (s === steps) {
+      if (s === steps) { // the tip
         const tip = b.corner(p, n, pick, 1, t * t, BLADE);
         b.face(last[0], last[1], tip);
       } else {
@@ -242,8 +242,8 @@ export const PLANTS = {
   pine: { color: '#39502c', bark: '#5b4a3b', reach: 2600, near: [34, 110], steep: 0.72, clear: 5, size: [0.55, 1.25], far: true, green: true, thin: 0.35, variants: [1, 2, 3].map((s) => () => [pine(s * 7, true), pine(s * 7, false)]) },
   tree: { color: '#4d6130', bark: '#6b6156', reach: 1800, near: [34, 110], steep: 0.76, clear: 6, size: [0.65, 1.2], far: true, green: true, thin: 0.6, variants: [1, 2, 3].map((s) => () => [tree(s * 5, true), tree(s * 5, false)]) },
   bush: { color: '#5a6236', bark: '#5f5348', reach: 420, near: [14, 60], steep: 0.7, clear: 1.6, size: [0.6, 1.7], far: true, green: true, thin: 0.5, variants: [1, 2, 3].map((s) => () => [bush(s * 11, true), bush(s * 11, false)]) },
-  tussock: { color: '#b79a55', bark: '#6b5a34', reach: 130, near: [9, 34], steep: 0.62, clear: 0.7, size: [0.7, 1.5], far: false, green: true, thin: 0.45, variants: [1, 2, 3].map((s) => () => [tussock(s, 74, 4, 0.0055), tussock(s, 26, 2, 0.013), tussock(s, 10, 2, 0.032)]) },
-  stone: { color: '#7d776e', bark: '#7d776e', reach: 260, near: [12, 45], steep: 0.5, clear: 1.2, size: [0.12, 1], far: false, green: false, thin: 0, variants: [1, 2, 3, 4].map((s) => () => [stone(s * 3, 3), stone(s * 3, 2), stone(s * 3, 1)]) },
+  tussock: { color: '#b79a55', bark: '#6b5a34', reach: 130, near: [6, 20, 55], steep: 0.62, clear: 0.7, size: [0.7, 1.5], far: false, green: true, thin: 0.45, variants: [1, 2, 3].map((s) => () => [tussock(s, 62, 3, 0.0065), tussock(s, 20, 2, 0.015), tussock(s, 9, 1, 0.032), tussock(s, 4, 1, 0.075)]) },
+  stone: { color: '#7d776e', bark: '#7d776e', reach: 260, near: [16, 60], steep: 0.5, clear: 1.2, size: [0.12, 1], far: false, green: false, thin: 0, variants: [1, 2, 3, 4].map((s) => () => [stone(s * 3, 2), stone(s * 3, 1), stone(s * 3, 0)]) },
 };
 
 // --- leaves -------------------------------------------------------------------------------------

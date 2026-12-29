@@ -865,7 +865,8 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
       onto(shadows.to[i], shadows.size, shadows.size);
       gl.clear(G.DEPTH_BUFFER_BIT);
       set('uView', m);
-      solids(null, cast);
+      // Something close by never needs the shadow map meant for far away.
+      solids(null, vista && i === 2 ? (g, part) => cast(g, part) && !(g.kind === 3 && g.list.every((q) => Math.hypot(q[3] - eye[0], q[7] - eye[1], q[11] - eye[2]) < 22)) : cast);
       if (grove && i < 3) {
         const sway = () => {
           set('uView', m);

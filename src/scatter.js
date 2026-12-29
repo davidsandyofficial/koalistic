@@ -370,8 +370,8 @@ export function createScatter(gl, kit, shape, { tier, linear }) {
     const meshes = [];
     const cards = [];
     for (const q of spreads.values()) {
-      if (!q.used) continue;
       const { plan } = q.kind;
+      if (!q.used || (rough && within > 100 && !plan.far)) continue; // grass is too small for the far shadow map
       q.lists.forEach((v, i) => v.forEach((l, lod) => {
         if (!l.n) return;
         if (plan.far && lod === v.length - 1) cards.push({ q, l, n: l.n, at: [0, 0] });
