@@ -158,6 +158,7 @@ uniform vec4 uLandBox; // half size, points on a side, base height, is it terrai
 uniform vec3 uLandAt;
 uniform vec4 uGrass; // spacing, blades per side, height, time
 uniform vec3 uWind;
+uniform vec2 uGrassAt; // middle of the patch
 float landAt(vec2 p) {
   if (uLandBox.w < 0.5) return uLandAt.y;
   vec2 g = (p - uLandAt.xz + uLandBox.x) / (2.0 * uLandBox.x) * (uLandBox.y - 1.0);
@@ -172,7 +173,7 @@ vec3 blade(out vec3 normal, out float along, out float pick, vec3 eye, float t) 
   float side = uGrass.y;
   float id = float(gl_InstanceID);
   vec2 cell = vec2(mod(id, side), floor(id / side)) - side * 0.5;
-  cell += floor(eye.xz / uGrass.x);
+  cell += floor(uGrassAt / uGrass.x);
   vec2 at = (cell + 0.5 + (vec2(hash2(cell + 3.1), hash2(cell + 7.7)) - 0.5) * 1.6) * uGrass.x;
   pick = hash2(cell * 1.37 + 11.0);
   float clump = value2(at * 0.9) * 0.6 + value2(at * 0.21) * 0.4;
@@ -181,7 +182,7 @@ vec3 blade(out vec3 normal, out float along, out float pick, vec3 eye, float t) 
   vec3 slope = normalize(vec3(landAt(at - e.xy) - landAt(at + e.xy), 0.8, landAt(at - e.yx) - landAt(at + e.yx)));
   float far = distance(eye.xz, at);
   float edge = side * 0.5 * uGrass.x;
-  float grow = smoothstep(edge, edge * 0.72, far) * smoothstep(0.66, 0.8, slope.y) * (0.45 + 0.75 * clump) * (0.7 + 0.5 * pick);
+  float grow = smoothstep(edge, edge * 0.4, distance(uGrassAt, at)) * smoothstep(0.66, 0.8, slope.y) * (0.45 + 0.75 * clump) * (0.7 + 0.5 * pick);
   if (uLandBox.w > 0.5 && (abs(at.x - uLandAt.x) > uLandBox.x || abs(at.y - uLandAt.z) > uLandBox.x)) grow = 0.0;
   float tall = uGrass.z * grow;
   int row = gl_VertexID / 2;
@@ -268,6 +269,7 @@ uniform vec3 uEye;
 uniform sampler2D uPaintTex, uBumpTex, uRoughTex, uGlowTex;
 uniform vec4 uPictures; // which of a model's own pictures exist
 uniform vec3 uGlow;
+uniform vec2 uLawnAt;
 uniform float uSelfShade; // how far out blades of grass are drawn, or 0
 Surface surface() {
   Surface s;
@@ -278,7 +280,7 @@ Surface surface() {
   if (uKind == 2) {
     float along = vPlace.x, pick = vPlace.y;
     vec3 c = mix(uBase * 0.5, uBase * mix(vec3(1.55, 1.6, 1.0), vec3(2.3, 1.95, 1.1), pick * pick * 0.6 + vPlace.z * 0.25), along);
-    c = mix(c, uBase * 0.82, smoothstep(uSelfShade * 0.55, uSelfShade, distance(uEye, vWorld))); s.color = c; s.rough = 0.55; s.shade = mix(0.35, 1.0, along); s.normal = N; s.metal = 0.0;
+    c = mix(c, uBase * 0.82, smoothstep(uSelfShade * 0.55, uSelfShade, distance(uLawnAt, vWorld.xz))); s.color = c; s.rough = 0.55; s.shade = mix(0.35, 1.0, along); s.normal = N; s.metal = 0.0;
     return s;
   }
   if (uKind == 3) {
@@ -330,7 +332,7 @@ Surface surface() {
     }
     b *= 1.0 / (1.0 + far * 0.012);
   }
-  if (uSelfShade > 0.0) color *= mix(0.74, 0.62, smoothstep(uSelfShade, uSelfShade * 0.6, distance(uEye, vWorld)));
+  if (uSelfShade > 0.0) color *= mix(0.74, 0.62, smoothstep(uSelfShade, uSelfShade * 0.6, distance(uLawnAt, vWorld.xz)));
   s.color = min(color, vec3(0.97));
   vec3 bent = normalize(n + b);
   if (uKind != 1) {
@@ -477,7 +479,7 @@ vec4 mirror(vec3 p, vec3 r, float rough, float jitter) {
       for (int k = 0; k < 5; k++) { float m = (lo + hi) * 0.5; vec4 h = mix(a, b, m); vec3 u = h.xyz / h.w * 0.5 + 0.5; if (1.0 / (1.0 - u.z) > 1.0 / (1.0 - textureLod(uDepth, u.xy, 0.0).r)) hi = m; else lo = m; }
       vec4 h = mix(a, b, hi);
       vec3 u = h.xyz / h.w * 0.5 + 0.5;
-      if (dot(texture(uNormals, u.xy).xyz, r) > 0.15) return vec4(0.0);
+      if (dot(texture(uNormals, u.xy).xyz, r) > -0.03) return vec4(0.0); // a mirror ray can't land on a face that looks away
       vec4 w = uViewBack * vec4(u.xy * 2.0 - 1.0, textureLod(uDepth, u.xy, 0.0).r * 2.0 - 1.0, 1.0);
       vec4 o = uViewBefore * vec4(w.xyz / w.w, 1.0);
       vec2 uv = o.xy / o.w * 0.5 + 0.5;

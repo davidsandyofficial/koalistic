@@ -1,9 +1,7 @@
 import { check } from './checker.js';
 import { generate } from './codegen.js';
 import { SyntaxStop, applyEdits, formatDiagnostic } from './diagnostics.js';
-import * as maths from './maths.js';
-import { recorder } from './sounds.js';
-import { actions, makers } from './world.js';
+import { PARTS, link } from './link.js';
 import { parse } from './parser.js';
 
 export { applyEdits, formatDiagnostic };
@@ -42,19 +40,26 @@ export function compile(source, options = {}) {
   const { diagnostics, mode, players } = check(tree, source, options.mode);
   if (diagnostics.some((d) => d.severity === 'error')) return { ok: false, diagnostics, program: null };
   const js = generate(tree, players);
-  const program = {
+  const about = {
     name: tree.name,
     mode,
     inputs: tree.inputs.map((v) => v.value),
     fingerprint: fingerprint(source.replace(/\r\n/g, '\n')),
+    files: filesIn(tree),
     js,
-    ...link(js, options.tuned),
   };
-  return { ok: true, diagnostics, program };
+  return { ok: true, diagnostics, program: link(new Function(...PARTS, js), about, options.tuned) };
 }
 
-const link = (js, tuned = {}) => new Function(...PARTS, js)(...parts(tuned));
-
-/** The names generated code expects, and what to give for each. Pages made by `koalistic build` use these too. */
-export const PARTS = ['M', 'W', 'G', 'K', 'T'];
-export const parts = (tuned = {}) => [maths, actions, makers, recorder, tuned];
+/** The models and recordings a game loads, by file name. */
+function filesIn(tree) {
+  const found = new Set();
+  const look = (e) => {
+    if (!e || typeof e !== 'object') return;
+    if (Array.isArray(e)) return void e.forEach(look);
+    if (e.kind === 'call' && (e.name === 'model' || e.name === 'file') && e.args[0]?.kind === 'string') found.add(e.args[0].value);
+    for (const key of ['fields', 'value', 'args', 'a', 'b', 'cond', 'layers', 'body', 'then', 'other', 'call', 'index']) look(e[key]);
+  };
+  for (const part of [tree.entities, tree.sounds, tree.view, tree.fns]) look(part);
+  return [...found];
+}

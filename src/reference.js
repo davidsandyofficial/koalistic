@@ -86,6 +86,7 @@ export const NEW_FUNCTIONS = [
   fn('view', 'lamp', ['at: vec3 m', 'power: lm', 'warmth?: K'], 'nothing', 'a bulb: 800 lm at 2700 K is a warm room light'),
   fn('view', 'spot', ['at: vec3 m', 'direction: vec3 any', 'spread: angle', 'power: lm', 'warmth?: K'], 'nothing', 'a spotlight'),
   fn('view', 'place', ['shape: shape', 'material: material', 'at: vec3 m', 'facing?: rot', 'color?: color'], 'nothing', 'draws something that has no physics'),
+  fn('view', 'animate', ['b: body', 'clip: text', 'at: s'], 'nothing', 'plays a movement stored in a model, such as "Run"; pass time to loop it'),
   fn('view', 'tag', ['at: vec3 m', '...'], 'nothing', 'text that floats in the world, such as a name'),
   fn('view', 'smoke', ['at: vec3 m', 'amount: num'], 'nothing', 'smoke from a point while it is called'),
   fn('view', 'fire', ['at: vec3 m', 'size: m'], 'nothing', 'a flame with light and smoke'),

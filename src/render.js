@@ -375,6 +375,25 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
     return m;
   }
 
+  /** A figure's own copy of its model, bent into the pose it is in now. */
+  const figures = new Map();
+  function posedFor(item, shape) {
+    const found = models.get(shape.file);
+    if (!found?.clips[item.pose.clip]) return null;
+    let f = figures.get(item.id);
+    if (!f || f.model !== found) {
+      f = { model: found, k: shape.tall / found.height, data: found.parts.map((p) => new Float32Array(p.mesh.data.length)) };
+      f.parts = found.parts.map((p, i) => ({ ...upload({ data: f.data[i], index: p.mesh.index }, G.DYNAMIC_DRAW), look: p.look, skin: p }));
+      figures.set(item.id, f);
+    }
+    found.pose(item.pose.clip, item.pose.at, f.data);
+    f.parts.forEach((p, i) => {
+      gl.bindBuffer(G.ARRAY_BUFFER, p.vertices);
+      gl.bufferSubData(G.ARRAY_BUFFER, 0, f.data[i]);
+    });
+    return f;
+  }
+
   const pictures = new Map();
   function picture(image, colour) {
     if (!image) return null;
@@ -400,7 +419,12 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
       const { shape } = item;
       const kind = shape.kind === 'terrain' || shape.kind === 'ground' ? 1 : shape.kind === 'model' && meshFor(shape).model ? 3 : 0;
       const key = `${shape.kind === 'model' ? `model:${shapeKey(shape)}` : `${shapeKey(shape)}/${item.round ?? 0}`}|${item.material}`;
-      let g = byKey.get(key);
+      let g = byKey.get(key + (item.pose ? `#${item.id}` : ''));
+      if (!g && item.pose) {
+        const m = posedFor(item, shape);
+        if (m) byKey.set(`${key}#${item.id}`, (g = { shape, look: l, kind, mesh: m, list: [] }));
+      }
+      if (!g) g = byKey.get(key);
       if (!g) byKey.set(key, (g = { shape, look: l, kind, mesh: meshFor(shape, item.round), list: [] }));
       let place = item.position;
       if (shape.kind === 'ground' && item.facing[0] === 0 && item.facing[2] === 0) place = [Math.round(eye[0] / 6) * 6, place[1], Math.round(eye[2] / 6) * 6];
@@ -410,7 +434,8 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
       const paint = item.color ? [...linear(item.color), 1] : [0, 0, 0, 0];
       g.list.push([...m, ...(shape.kind === 'ground' ? m : was.get(id) ?? m), ...paint, kind === 0 ? longest(shape) : 0, (index * 0.618) % 1, item.stretch ?? 1, item.spokes ?? 0]);
     };
-    scene.bodies.forEach((b) => add(b, `b${b.id}`, b.id));
+    const poses = new Map(scene.poses.map((p) => [p.body, p]));
+    scene.bodies.forEach((b) => add(poses.has(b.id) ? { ...b, pose: poses.get(b.id) } : b, `b${b.id}`, b.id));
     scene.pieces.forEach((p, i) => add(p, `p${i}`, 100 + i));
     was = now;
     groups = [...byKey.values()];
@@ -512,6 +537,7 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
       set('uSteepBase', rock.base);
       set('uSteepGrain', rock.m.grain);
     } else set('uSteepLayer', -1);
+    set('uLawnAt', lawnAt);
     set('uSelfShade', m.pattern === 'grass' && g.kind === 1 ? lawnReach() : 0);
     set('uTouch', [m.soft, m.pattern === 'weave' ? 0.6 : 0, 0, 0]);
   }
@@ -727,6 +753,8 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
     gl.depthFunc(G.LEQUAL);
     const f = unit(sub(aim, eye));
     const reach = [9, 34, 140];
+    const ahead = Math.hypot(f[0], f[2]) || 1;
+    lawnAt = [eye[0] + (f[0] / ahead) * lawnReach() * 0.72, eye[2] + (f[2] / ahead) * lawnReach() * 0.72];
     const S = [];
     use('shadow');
     gl.enable(G.POLYGON_OFFSET_FILL);
@@ -1019,6 +1047,8 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
     set('uGrass', [level.tier ? 0.055 : 0.085, level.blades, 0.13, scene.time]);
     set('uWind', scene.wind.map((v) => Math.max(-8, Math.min(8, v))));
     set('uKind', 2);
+    set('uGrassAt', lawnAt);
+    set('uLawnAt', lawnAt);
     set('uSelfShade', lawnReach());
     set('uBase', lawn.color ? linear(lawn.color) : look(lawn.material).base);
     set('uGlow', [0, 0, 0]);
@@ -1026,6 +1056,7 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
     for (const n of ['uPaintTex', 'uBumpTex', 'uRoughTex', 'uGlowTex']) bind(n, white);
     surfaces();
   }
+  let lawnAt = [0, 0];
   const lawnReach = () => (level.tier ? 0.055 : 0.085) * level.blades * 0.5;
   function drawGrass() {
     gl.bindVertexArray(nothing);
