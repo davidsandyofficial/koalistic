@@ -285,7 +285,7 @@ export function puffAt(x, y, z) {
  * How much cloud there is at a place, from 0 to 1. The live picture does the same sums on the
  * graphics card (see CLOUDS in shaders.js).
  */
-export function cloudAt([x, y, z], cover, storm, drift, fine) {
+export function cloudAt([x, y, z], cover, storm, drift, fine, stride = 0) {
   const mix = (a, b, t) => a + (b - a) * t;
   const step = (a, b, v) => {
     const t = clamp01((v - a) / (b - a));
@@ -303,13 +303,14 @@ export function cloudAt([x, y, z], cover, storm, drift, fine) {
   const shape = step(0, 0.07, h) * step(tall, tall * 0.35, h);
   const d = clamp01((n * (0.62 + 0.38 * shape) - mix(0.72, 0.28, full) + 0.16 * storm) * 3.6) * shape;
   if (!fine || d <= 0) return d * 0.75;
-  let e = step(0.18, 0.78, puff(1150, 0.7) * 0.5 + puff(390) * 0.3 + puff(125, 0.2) * 0.2);
+  let e = step(0.18, 0.78, puff(1150, 0.7) * 0.5 + mix(0.5, puff(390), clamp01(1.6 - stride / 250)) * 0.3 + mix(0.5, puff(125, 0.2), clamp01(1.6 - stride / 80)) * 0.2);
   e = mix(1 - e, e, clamp01(h * 5));
   const bite = (1 - e) * 0.72 * (1 - 0.4 * d);
   return clamp01(((d - bite) / (1 - bite)) * 1.5);
 }
 /** How strongly the sun and the open sky light up a cloud. */
-export const [CLOUD_SUN, CLOUD_SKY] = [4.4, 0.36];
+export const CLOUD_SUN = 4.4;
+export const CLOUD_SKY = 0.36;
 /** Where the clouds begin, and how deep they are, in metres. */
 export const cloudLayer = (storm) => [1350 - 650 * storm, 1500 + 1100 * storm];
 /** The clouds' share of the sun: thick weather lets little of it through. */

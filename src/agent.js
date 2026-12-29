@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { applyEdits, compile, createSim, emptyFrame, explain, explore, formatDiagnostic, packFrame, runPlaytests } from './index.js';
 import { readModel } from './glb.js';
-import { photograph } from './photo.js';
+import { missingPictures, photograph } from './photo.js';
 import { createPicture } from './picture2d.js';
 import { inflateSync } from 'node:zlib';
 import { addSurvey, landFrom, splitLand } from './land.js';
@@ -143,7 +143,7 @@ export async function look(game, { inputs, at, width = 640, height = 360, sample
   const scene = sim.scene(player);
   const view = eye && target ? { eye, target } : undefined;
   const png = await photograph(scene, materialFinder(game.program), { width: w, height: h, samples: Math.min(512, Math.max(1, samples)), view, models: game.models });
-  return { png, ...about, notes: missingMoves(scene, game.models), camera: scene.camera, tags: scene.tags.map((t) => t.text), bodies: scene.bodies.length };
+  return { png, ...about, notes: [...missingMoves(scene, game.models), ...missingPictures(game.models)], camera: scene.camera, tags: scene.tags.map((t) => t.text), bodies: scene.bodies.length };
 }
 
 /** A sound from the game as a WAV file, with a description for those who can't hear it. */

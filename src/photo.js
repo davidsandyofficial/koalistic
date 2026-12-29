@@ -1,6 +1,7 @@
 // Takes photographs from Node, sharing the work between processor cores.
 import { availableParallelism } from 'node:os';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
+import { decodePicture, nameOfKind, shrinkPicture } from './pictures.js';
 import { encodePng } from './png.js';
 import { bakeLand } from './land-photo.js';
 import { cameraOf } from './scene.js';
@@ -16,6 +17,21 @@ if (!isMainThread && workerData?.koalisticPhoto) {
   parentPort.postMessage({ ready: true });
 }
 
+/** The pictures a part of a model wears, read once and kept. */
+function picturesOf(model, look) {
+  model.read ??= model.images.map((im) => {
+    const picture = im && decodePicture(im.bytes);
+    return picture ? shrinkPicture(picture) : null;
+  });
+  const worn = Object.entries(look.pictures ?? {}).filter(([, i]) => i !== null && model.read[i]);
+  return worn.length ? Object.fromEntries(worn.map(([what, i]) => [what, model.read[i]])) : null;
+}
+/** What a photograph can't show, in words. */
+export const missingPictures = (models) => [...(models ?? [])].flatMap(([file, m]) => {
+  const lost = [...new Set((m.images ?? []).filter((im, i) => im && m.read && !m.read[i]).map((im) => nameOfKind(im.bytes)))];
+  return lost.length ? [`${file} has ${lost.join(' and ')} pictures on it, which photographs can't read. The game itself shows them in a browser. To see them here, export the model with PNG or JPEG pictures`] : [];
+});
+
 /**
  * Photographs a scene. Resolves to a PNG file as a Buffer.
  * @param {object} scene from sim.scene()
@@ -26,8 +42,18 @@ export async function photograph(whole, find, { width = 640, height = 360, sampl
   const seen = view ?? cameraOf(whole, orbit);
   const scene = bakeLand(whole, seen, width / height);
   const materials = materialsOf(scene, find);
-  // Only the plain parts of a model can be sent to another core.
-  const plain = new Map([...(models ?? [])].map(([file, m]) => [file, { height: m.height, parts: m.parts.map((p) => ({ mesh: p.mesh, look: p.look })) }]));
+  // Only the plain parts of a model can be sent to another core, with their pictures already read.
+  const plain = new Map([...(models ?? [])].map(([file, m]) => [file, { height: m.height, parts: m.parts.map((p) => ({ mesh: p.mesh, look: { ...p.look, pixels: picturesOf(m, p.look) } })) }]));
+  // A figure that is moving gets a model of its own, in the shape of that moment.
+  for (const { body, clip, at } of scene.poses ?? []) {
+    const b = scene.bodies.find((q) => q.id === body);
+    const data = b?.shape.kind === 'model' && models?.get(b.shape.file)?.pose(clip, at);
+    if (!data) continue;
+    const still = plain.get(b.shape.file);
+    const own = `${b.shape.file}, body ${body}`;
+    plain.set(own, { height: still.height, parts: still.parts.map((p, i) => ({ ...p, mesh: { data: data[i], index: p.mesh.index } })) });
+    b.shape = { ...b.shape, file: own };
+  }
   const options = { width, height, texture: width > 700 ? 512 : 256, models: plain };
   const total = new Float32Array(width * height * 10);
   const add = (y0, rows) => {

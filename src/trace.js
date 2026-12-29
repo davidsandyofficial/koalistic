@@ -7,7 +7,7 @@ import { layOf, makeMesh } from './mesh.js';
 import { originOf } from './scene.js';
 import { CLOUD_SKY, CLOUD_SUN, cloudAt, cloudLayer, cloudWind, gloom, mainLight, makeSky, puffAt, skyAt, stormOf, sunThrough, veil, warmth } from './sky.js';
 import { growPattern } from './textures.js';
-import { waveAt } from './water.js';
+import { foamAt, seaAt, waveAt, whitecaps } from './water.js';
 
 const { sqrt, abs, min, max, cos, sin, floor, PI, exp } = Math;
 const FAR = 1e9;
@@ -102,7 +102,7 @@ export function createTracer(scene, materials, view, { width, height, texture = 
     const { look: own } = part;
     const repaint = looks[look].painted && own.tinted;
     const m = { ...looks[look].m, rough: own.coat || own.rough, metal: own.metal > 0.5, clear: own.clear, pattern: 'smooth', soft: 0 };
-    return looks.push({ ...looks[look], base: repaint ? looks[look].base : own.color, tint: own.color, m, glow: own.glow, image: own.pixels ?? null, pane: own.clear > 0.01 }) - 1;
+    return looks.push({ ...looks[look], base: repaint ? looks[look].base : own.color, tint: own.color, m, glow: own.glow.some((v) => v > 0) ? own.glow : null, image: own.pixels ?? null, shine: own.metal, pane: own.clear > 0.01 }) - 1;
   };
   for (const b of scene.bodies) addShape(b.shape, originOf(b), b.facing, lookFor(b.material, b.color, b.shape.kind === 'terrain' || b.shape.kind === 'ground' ? { land: true } : {}), b.from ?? b.id);
   scene.pieces.forEach((p, i) => addShape(p.shape, originOf(p), p.facing, lookFor(p.material, p.color), 100 + i, p.stretch));
@@ -342,7 +342,7 @@ export function createTracer(scene, materials, view, { width, height, texture = 
     }
     if (p.kind === SEA) {
       if (any) return; // the sea lets sunlight in; its colour is worked out where the ray lands
-      const t = (water.level - o[1]) / d[1];
+      const t = seaHit(o, d, hit.t);
       if (t > 1e-3 && t < hit.t) [hit.t, hit.i] = [t, i];
       return;
     }
@@ -486,6 +486,46 @@ export function createTracer(scene, materials, view, { width, height, texture = 
     return hit.i >= 0;
   }
 
+  // --- the sea ------------------------------------------------------------------------------------------------
+  const blow = Math.hypot(scene.wind[0], scene.wind[2]);
+  const caps = water ? whitecaps(water.waves, blow) : null;
+  const ripple = water ? 0.16 + min(0.7, blow * 0.06) + min(0.5, water.height * 0.4) : 0;
+  const tallest = water ? water.waves.reduce((sum, w) => sum + w.size, 0) : 0;
+  const steepest = water ? water.waves.reduce((sum, w) => sum + w.size * Math.hypot(w.kx, w.kz), 0) : 0;
+  /** How far along a ray the surface of the sea is. The ray feels its way in steps that can't jump over a wave. */
+  function seaHit(o, d, most) {
+    const flat = (water.level - o[1]) / d[1];
+    if (!tallest) return flat;
+    const [top, low] = [water.level + tallest, water.level - tallest];
+    let t = 2e-3;
+    if (o[1] > top) t = d[1] < 0 ? (top - o[1]) / d[1] : Infinity;
+    else if (o[1] < low) t = d[1] > 0 ? (low - o[1]) / d[1] : Infinity;
+    if (t >= most) return Infinity;
+    if (t > 600) return flat;
+    const level = Math.hypot(d[0], d[2]);
+    const gap = (at) => o[1] + d[1] * at - water.level - waveAt(water.waves, o[0] + d[0] * at, o[2] + d[2] * at, water.time);
+    let g = gap(t);
+    for (let n = 0; n < 90 && t < most; n++) {
+      const step = max(0.01 + t * 0.0015, abs(g) / (abs(d[1]) + level * steepest * 0.7));
+      const next = gap(t + step);
+      if (next > 0 !== g > 0) {
+        let [a, b, ga] = [t, t + step, g];
+        for (let k = 0; k < 5; k++) {
+          const mid = (a + b) / 2;
+          const gm = gap(mid);
+          if (gm > 0 === ga > 0) [a, ga] = [mid, gm];
+          else b = mid;
+        }
+        return b;
+      }
+      [t, g] = [t + step, next];
+      const y = o[1] + d[1] * t;
+      if ((y > top && d[1] > 0) || (y < low && d[1] < 0)) return Infinity;
+      if (t > 600) return flat > t ? flat : Infinity;
+    }
+    return Infinity;
+  }
+
   // --- light --------------------------------------------------------------------------------------------------
   const { height: up, bearing } = scene.sun;
   const land = looks.find((l) => l.land);
@@ -525,7 +565,7 @@ export function createTracer(scene, materials, view, { width, height, texture = 
       for (let k = 0; k < steps && through > 0.01; k++) {
         const q = t0 + (k + start) * len;
         const p = [v[0] * q, v[1] * q + ((q * q) / (2 * R)) * (1 - v[1] * v[1]), v[2] * q];
-        const s = cloudAt(p, cover, storm, drift, true);
+        const s = cloudAt(p, cover, storm, drift, true, len);
         if (s <= 0.002) continue;
         let [shade, jump, far] = [0, 60, 0];
         for (let m = 0; m < 4; m++) {
@@ -738,20 +778,27 @@ export function createTracer(scene, materials, view, { width, height, texture = 
   const S = { thin: 0, color: [0, 0, 0], rough: 1, metal: false, n: [0, 1, 0], flat: [0, 1, 0], clear: 0, ior: 1.5, tint: [1, 1, 1], soft: 0, glow: null, water: false, sheen: 0 };
   function surfaceAt(px, py, pz) {
     const p = P[hit.i];
-    S.water = false;
+    S.water = S.foam = false;
     S.glow = null;
     if (p.kind === SEA) {
-      let [nx, nz] = [0, 0];
-      const e = 0.05;
-      if (water.waves.length) {
-        nx = -(waveAt(water.waves, px + e, pz, water.time) - waveAt(water.waves, px - e, pz, water.time)) / (2 * e);
-        nz = -(waveAt(water.waves, px, pz + e, water.time) - waveAt(water.waves, px, pz - e, water.time)) / (2 * e);
+      const { sx, sz } = seaAt(water.waves, px, pz, water.time);
+      let [nx, nz] = [-sx, -sz];
+      S.flat = unit([nx, 1, nz]);
+      for (const [size, turn, share] of [[5.3, 0, 1], [2.1, 1, 0.7], [23, 0, 1.4]]) {
+        sample(growPattern('snow', texture), (turn ? pz : px) / size, (turn ? px : pz) / size);
+        nx += (d4[0] / 127.5 - 1) * 0.5 * ripple * share;
+        nz += (d4[1] / 127.5 - 1) * 0.5 * ripple * share;
       }
-      sample(growPattern('snow', texture), px / 5.3, pz / 5.3);
-      nx += (d4[0] / 127.5 - 1) * 0.14;
-      nz += (d4[1] / 127.5 - 1) * 0.14;
       S.n = unit([nx, 1, nz]);
-      S.flat = [0, 1, 0];
+      const white = foamAt(water.waves, caps, px, pz, water.time);
+      const lace = value2(px * 1.7, pz * 1.7) * 0.4 + value2(px * 5.3 + 3.1, pz * 5.3 + 3.1) * 0.33 + value2(px * 15, pz * 15) * 0.27;
+      if (white > 0.004 && random() < between01(1 - white * 0.74, 1.3 - white * 0.74, lace + 0.12) * 0.94) {
+        // Foam is a heap of bubbles, and as white as paper.
+        [S.metal, S.clear, S.soft, S.glow, S.foam, S.rough] = [false, 0, 0, null, true, 0.9];
+        S.color[0] = S.color[1] = S.color[2] = 0.8;
+        S.thin = S.sheen = 0;
+        return;
+      }
       S.water = true;
       return;
     }
@@ -834,6 +881,7 @@ export function createTracer(scene, materials, view, { width, height, texture = 
     S.rough = max(0.02, min(1, S.rough * rough));
     S.metal = m.metal;
     S.clear = m.clear;
+    if (look.image) return void wearPictures(p, look, ln);
     S.pane = look.pane === true;
     S.ior = m.ior;
     S.tint = look.tint;
@@ -850,6 +898,49 @@ export function createTracer(scene, materials, view, { width, height, texture = 
       if (!p.lie) S.flat = turn(ln);
     } else S.n = n;
   }
+
+  /** The colour, shine and bumps of a model that has pictures on it. The live picture does the same (uKind 3 in shaders.js). */
+  function wearPictures(p, look, ln) {
+    const w = 1 - hit.u - hit.v;
+    const at = (k) => p.uv[0][k] * w + p.uv[1][k] * hit.u + p.uv[2][k] * hit.v;
+    const [u, v] = [at(0), at(1)];
+    const { paint, surface, bump, glowing } = look.image;
+    if (paint) {
+      const c = colourAt(paint, u, v);
+      for (let k = 0; k < 3; k++) S.color[k] = min(0.97, look.base[k] * brightness(c[k]));
+    } else for (let k = 0; k < 3; k++) S.color[k] = min(0.97, look.base[k]);
+    S.rough = look.m.rough;
+    if (surface) {
+      const c = colourAt(surface, u, v);
+      S.rough *= c[1] / 255;
+      S.metal = random() < (c[2] / 255) * look.shine;
+    }
+    S.rough = max(0.03, min(1, S.rough));
+    S.pane = look.pane === true;
+    S.ior = look.m.ior;
+    S.tint = look.tint;
+    S.soft = S.sheen = 0;
+    if (look.glow) S.glow = glowing ? colourAt(glowing, u, v).map((c, k) => (k < 3 ? brightness(c) * look.glow[k] : c)) : look.glow;
+    S.n = ln;
+    if (!bump) return;
+    // Which way the picture runs over the surface.
+    const [du1, dv1, du2, dv2] = [p.uv[1][0] - p.uv[0][0], p.uv[1][1] - p.uv[0][1], p.uv[2][0] - p.uv[0][0], p.uv[2][1] - p.uv[0][1]];
+    const turn = du1 * dv2 - du2 * dv1 < 0 ? -1 : 1;
+    const [t, b] = [p.e.map((q, k) => (q * dv2 - p.f[k] * dv1) * turn), p.e.map((q, k) => (p.f[k] * du1 - q * du2) * turn)];
+    const [lt, lb] = [Math.hypot(...t) || 1, Math.hypot(...b) || 1];
+    const c = colourAt(bump, u, v);
+    const [x, y, z] = [c[0] / 127.5 - 1, c[1] / 127.5 - 1, c[2] / 127.5 - 1];
+    S.n = unit(ln.map((q, k) => (t[k] / lt) * x - (b[k] / lb) * y + q * max(0.05, z)));
+  }
+  function colourAt({ width: W, height: H, data }, u, v) {
+    const [x, y] = [(u - floor(u)) * W - 0.5, (v - floor(v)) * H - 0.5];
+    const [i, j] = [floor(x), floor(y)];
+    const [s, t] = [x - i, y - j];
+    const spot = (a, b) => (((b + H) % H) * W + ((a + W) % W)) * 4;
+    const [a, b, c, d] = [spot(i, j), spot(i + 1, j), spot(i, j + 1), spot(i + 1, j + 1)];
+    return [0, 1, 2].map((k) => (data[a + k] * (1 - s) + data[b + k] * s) * (1 - t) + (data[c + k] * (1 - s) + data[d + k] * s) * t);
+  }
+  const brightness = (c) => (c <= 10.31 ? c / 3294.6 : ((c / 255 + 0.055) / 1.055) ** 2.4);
 
   // --- following one path ---------------------------------------------------------------------------------------------
   let seed = 1;
@@ -914,7 +1005,7 @@ export function createTracer(scene, materials, view, { width, height, texture = 
       const start = random();
       for (let n = 0; n < 3; n++) finely[pixel * 3 + n] = 0;
       for (const k of [0, 1, 2]) {
-        skyWithClouds(v, 18, (start + k) / 3, fine4);
+        skyWithClouds(v, 30, (start + k) / 3, fine4);
         for (let n = 0; n < 3; n++) finely[pixel * 3 + n] += fine4[n] / 3;
       }
     }
@@ -970,7 +1061,7 @@ export function createTracer(scene, materials, view, { width, height, texture = 
     let [x, y, z] = [x0, y0, z0];
     let v = dir;
     let sharp = true; // did the last bounce keep the picture sharp?
-    let under = water ? y0 < water.level : false;
+    let under = water ? y0 < water.level + waveAt(water.waves, x0, z0, water.time) : false;
     let blunt = 0; // paths get rougher as they go, which stops bright specks
     const L = [0, 0, 0];
     for (let bounce = 0; bounce < depth; bounce++) {
@@ -1095,7 +1186,7 @@ export function createTracer(scene, materials, view, { width, height, texture = 
         }
         continue;
       }
-      if (S.metal === false && water && py < water.level + 0.25 && !under) {
+      if (S.metal === false && !S.foam && water && py < water.level + 0.25 && !under) {
         const t = min(1, max(0, (0.25 - (py - water.level)) / 0.23));
         for (let k = 0; k < 3; k++) S.color[k] *= 1 - 0.5 * t;
         S.rough += (0.18 - S.rough) * t * 0.8;

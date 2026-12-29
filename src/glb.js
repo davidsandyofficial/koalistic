@@ -42,7 +42,7 @@ export function readModel(bytes) {
     at += 8 + size;
   }
   if (!json) throw new Error('this .glb model is damaged');
-  const hard = (json.extensionsRequired ?? []).filter((e) => !['KHR_materials_unlit', 'KHR_texture_transform'].includes(e));
+  const hard = (json.extensionsRequired ?? []).filter((e) => !['KHR_materials_unlit', 'KHR_texture_transform', 'EXT_texture_webp'].includes(e));
   if (hard.length) throw new Error(`this model is compressed in a way Koalistic can't read (${hard.join(', ')}). Export it again without compression`);
 
   const read = (i) => {
@@ -80,7 +80,11 @@ export function readModel(bytes) {
     const b = json.bufferViews[im.bufferView];
     return { type: im.mimeType, bytes: bin.slice(b.byteOffset ?? 0, (b.byteOffset ?? 0) + b.byteLength) };
   });
-  const imageOf = (t) => (t === undefined ? null : json.textures[t.index].source ?? null);
+  const imageOf = (t) => {
+    if (t === undefined) return null;
+    const { source, extensions } = json.textures[t.index];
+    return source ?? extensions?.EXT_texture_webp?.source ?? null;
+  };
   const lookOf = (i) => {
     const m = json.materials?.[i] ?? {};
     const p = m.pbrMetallicRoughness ?? {};

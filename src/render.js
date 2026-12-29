@@ -7,6 +7,7 @@ import { layOf, makeMesh } from './mesh.js';
 import { originOf } from './scene.js';
 import { PROGRAMS } from './shaders.js';
 import { shapeKey } from './shapes.js';
+import { whitecaps } from './water.js';
 import { PUFF, SKY_H, SKY_W, cloudBlock, cloudWind, mainLight, makeSky, stormOf, sunThrough, warmth } from './sky.js';
 import { surveyOf } from './land.js';
 import { growPattern } from './textures.js';
@@ -592,6 +593,7 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
   const softTo = target([soft]);
 
   let drift = [0, 0]; // how far the clouds have gone
+  let rounds = 0; // how many times it has been painted since it last changed at once
   let slice = 0; // the dome is painted a strip at a time, so that clouds can move on every phone
   let painting = null;
   const STRIPS = 30;
@@ -624,7 +626,7 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
     gl.disable(G.DEPTH_TEST);
     gl.disable(G.BLEND);
     const now = [scene.clouds, storm, drift[0] + ground0(eye, 0), drift[1] + ground0(eye, 2)];
-    const strip = (from, to, all) => {
+    const strip = (from, to, all, share = 1) => {
       use('dome');
       onto(dome.to, dome.w, dome.h);
       bind('uPuff', puff, G.TEXTURE_3D);
@@ -632,10 +634,17 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
       set('uSunDir', sky.light.direction);
       set('uSunColor', sky.full.color);
       set('uSkyNow', all);
+      set('uRound', rounds % 64);
+      if (share < 1) {
+        gl.enable(G.BLEND);
+        gl.blendColor(0, 0, 0, share);
+        gl.blendFunc(G.CONSTANT_ALPHA, G.ONE_MINUS_CONSTANT_ALPHA);
+      }
       gl.enable(G.SCISSOR_TEST);
       gl.scissor(0, from, dome.w, to - from);
       triangle();
       gl.disable(G.SCISSOR_TEST);
+      gl.disable(G.BLEND);
     };
     const rays = (i) => {
       if (i <= ENV_LEVELS) blurInto(envTo[i], [0, 0, 256 >> i, 128 >> i], dome.t, { rough: i / ENV_LEVELS, finer: -Math.log2(dome.w / 1024) });
@@ -648,6 +657,7 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
     };
     const leap = painting && (Math.hypot(now[2] - painting[2], now[3] - painting[3]) > 400 || Math.abs(now[0] - painting[0]) + Math.abs(now[1] - painting[1]) > 0.3);
     if (!painting || leap) {
+      rounds = 0;
       strip(0, dome.h, now);
       holding(dome.t);
       gl.generateMipmap(G.TEXTURE_2D);
@@ -658,8 +668,12 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
     } else if (now[0] > 0.01 || !same) {
       // The lower half has no clouds, so it only needs painting when the light changes.
       const [low, tall] = [Math.floor(dome.h * 0.49), dome.h - Math.floor(dome.h * 0.49)];
-      if (slice === 0) painting = now;
-      if (slice < STRIPS) strip(low + Math.floor((tall * slice) / STRIPS), low + Math.floor((tall * (slice + 1)) / STRIPS), painting);
+      if (slice === 0) {
+        painting = now;
+        rounds++;
+      }
+      const share = Math.max(0.3, 1 / (rounds + 1));
+      if (slice < STRIPS) strip(low + Math.floor((tall * slice) / STRIPS), low + Math.floor((tall * (slice + 1)) / STRIPS), painting, share);
       else if (slice === STRIPS) strip(0, low, painting);
       else if (slice === STRIPS + 1) {
         holding(dome.t);
@@ -1467,9 +1481,12 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
     const waves = scene.water.waves.slice(0, 8);
     set('uWaves', waves.length);
     set('uWave', [...waves.flatMap((q) => [q.size, q.kx, q.kz, q.speed]), ...Array(32 - waves.length * 4).fill(0)]);
-    set('uWaveShift', [...waves.map((q) => q.shift), ...Array(8 - waves.length).fill(0)]);
+    set('uWaveMore', [...waves.flatMap((q) => [q.px, q.pz, q.shift, 0]), ...Array(32 - waves.length * 4).fill(0)]);
     set('uWaveTime', scene.water.time);
     const blow = Math.hypot(scene.wind[0], scene.wind[2]);
+    const caps = whitecaps(waves, blow);
+    set('uCaps', [caps.from, caps.to]);
+    set('uWindy', Math.max(blow, 4 * Math.sqrt(scene.water.height)));
     set('uRipple', 0.16 + Math.min(0.7, blow * 0.06) + Math.min(0.5, scene.water.height * 0.4));
     set('uRippleLayer', patternLayer('snow'));
     set('uWindWay', blow > 0.1 ? [scene.wind[0] / blow, 0, scene.wind[2] / blow] : [0.8, 0, 0.6]);

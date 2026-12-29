@@ -58,6 +58,7 @@ uniform sampler3D uPuff;
 uniform vec4 uSkyNow; // cover, storm, and how far the clouds have drifted, in metres
 float puff(vec3 p) { return texture(uPuff, p).r; }
 vec2 cloudLayer() { return vec2(mix(1350.0, 700.0, uSkyNow.y), mix(1500.0, 2600.0, uSkyNow.y)); }
+float gStride = 0.0; // how far apart the looks into a cloud are: lumps smaller than that would only show as speckles
 float cover(vec3 p, bool fine) {
   vec2 layer = cloudLayer();
   float h = (p.y - layer.x) / layer.y;
@@ -72,7 +73,7 @@ float cover(vec3 p, bool fine) {
   d = clamp(d * 3.6, 0.0, 1.0) * shape;
   if (!fine || d <= 0.0) return d * 0.75;
   // Billows on billows: each size of lump eats into the one before.
-  float e = puff(q / 1150.0 + 0.7) * 0.5 + puff(q / 390.0 + vec3(0.0, uSkyNow.z * 0.0001, 0.0)) * 0.3 + puff(q / 125.0 + 0.2) * 0.2;
+  float e = puff(q / 1150.0 + 0.7) * 0.5 + mix(0.5, puff(q / 390.0 + vec3(0.0, uSkyNow.z * 0.0001, 0.0)), clamp(1.6 - gStride / 250.0, 0.0, 1.0)) * 0.3 + mix(0.5, puff(q / 125.0 + 0.2), clamp(1.6 - gStride / 80.0, 0.0, 1.0)) * 0.2;
   e = smoothstep(0.18, 0.78, e);
   e = mix(1.0 - e, e, clamp(h * 5.0, 0.0, 1.0));
   float bite = (1.0 - e) * 0.72 * (1.0 - 0.4 * d);
@@ -84,6 +85,7 @@ const DOME = `${HEAD}${PI}
 in vec2 vUV;
 out vec4 color;
 uniform vec3 uSunDir, uSunColor;
+uniform float uRound; // which painting of the sky this is: each one looks at slightly different places, and they are blended
 ${SKY}${CLOUDS}
 float phase(float c, float g) { return (1.0 - g * g) / (4.0 * PI * pow(1.0 + g * g - 2.0 * g * c, 1.5)); }
 // Light that has come through thick weather has no colour (see gloom in sky.js).
@@ -101,10 +103,11 @@ void main() {
     float t0 = sqrt(b * b + 2.0 * R * layer.x) - b, t1 = min(sqrt(b * b + 2.0 * R * (layer.x + layer.y)) - b, t0 + 16000.0);
     const int N = 56;
     float len = (t1 - t0) / float(N);
+    gStride = len;
     float c = dot(d, uSunDir);
     vec3 above = gloom(clearSky(vec3(0.0, 1.0, 0.0)) * 1.2 + clearSky(normalize(vec3(uSunDir.x, 0.3, uSunDir.z))) * 0.35);
     vec3 below = gloom(clearSky(vec3(0.0, -1.0, 0.0)));
-    float start = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    float start = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + uRound * 0.618034);
     float mean = 0.0, weight = 0.0;
     float thick = mix(0.028, 0.05, uSkyNow.y);
     for (int i = 0; i < N && through > 0.01; i++) {
@@ -1281,17 +1284,25 @@ void main() {
 
 const WAVES = `
 uniform vec4 uWave[8]; // size, kx, kz, speed
-uniform float uWaveShift[8];
+uniform vec4 uWaveMore[8]; // how far it carries water along x and z, and where it starts
 uniform int uWaves;
 uniform float uWaveTime;
-vec4 waveAt(vec2 p, float finest) { // height, then its slope
-  vec4 o = vec4(0.0);
-  for (int i = 0; i < uWaves; i++) {
-    vec4 w = uWave[i];
-    float a = w.y * p.x + w.z * p.y - w.w * uWaveTime + uWaveShift[i];
-    o.x += w.x * sin(a); o.yz += w.x * cos(a) * w.yz;
+/** Where the water that is now at a place would be if the sea were still (water.js does the same sums). */
+vec2 waterFrom(vec2 p) {
+  vec2 u = p;
+  for (int n = 0; n < 3; n++) {
+    vec2 d = vec2(0.0);
+    for (int i = 0; i < uWaves; i++) d += uWaveMore[i].xy * cos(dot(uWave[i].yz, u) - uWave[i].w * uWaveTime + uWaveMore[i].z);
+    u = p - d;
   }
-  return o;
+  return u;
+}
+float waveHigh(vec2 u) { float y = 0.0; for (int i = 0; i < uWaves; i++) y += uWave[i].x * sin(dot(uWave[i].yz, u) - uWave[i].w * uWaveTime + uWaveMore[i].z); return y; }
+/** How much water is squeezed together, some seconds ago. */
+float squeezed(vec2 u, float ago) {
+  vec3 j = vec3(1.0, 1.0, 0.0);
+  for (int i = 0; i < uWaves; i++) { vec4 w = uWave[i]; vec2 m = uWaveMore[i].xy; j -= vec3(m.x * w.y, m.y * w.z, m.x * w.z) * sin(dot(w.yz, u) - w.w * (uWaveTime - ago) + uWaveMore[i].z); }
+  return 1.0 - j.x * j.y + j.z * j.z;
 }
 `;
 const WATER_VERTEX = `${HEAD}${WAVES}
@@ -1299,31 +1310,47 @@ layout(location = 0) in vec3 aPlace;
 uniform mat4 uView;
 uniform vec3 uEye;
 uniform float uWaterLevel;
-out vec3 vWorld;
+out vec3 vWorld; out vec2 vFrom;
 void main() {
   vec3 p = aPlace; p.xz += floor(uEye.xz / 2.0) * 2.0;
-  p.y = uWaterLevel + waveAt(p.xz, 0.0).x * smoothstep(900.0, 200.0, distance(p.xz, uEye.xz));
+  vFrom = waterFrom(p.xz);
+  p.y = uWaterLevel + waveHigh(vFrom) * smoothstep(900.0, 200.0, distance(p.xz, uEye.xz));
   vWorld = p; gl_Position = uView * vec4(p, 1.0);
 }`;
 const WATER = `${HEAD}${PI}${HASH}${WAVES}${SKY}
 struct Surface { vec3 color; float rough, metal, shade; vec3 normal; vec3 glow; };
 ${LIGHT}
-in vec3 vWorld;
+in vec3 vWorld; in vec2 vFrom;
 out vec4 color;
 uniform sampler2D uBehind;
 uniform sampler2DArray uDetailTex;
-uniform float uRipple, uRippleLayer;
+uniform float uRipple, uRippleLayer, uWindy;
+uniform vec2 uCaps; // how hard a squeeze starts to break, and breaks fully
 uniform vec3 uEye, uWindWay;
 void main() {
   vec3 v = normalize(uEye - vWorld);
   float far = distance(uEye, vWorld), jitter = dither(gl_FragCoord.xy, uFrame);
-  vec4 w = waveAt(vWorld.xz, 0.0);
+  // The slope of the sea. Waves too small to be seen at this distance are left out here and make the surface rougher instead.
+  float foot = far * 0.0013 / max(0.04, abs(v.y)), lost_waves = 0.0, high = 0.0;
+  vec2 g = vec2(0.0); vec3 j = vec3(1.0, 1.0, 0.0);
+  for (int i = 0; i < uWaves; i++) {
+    vec4 q = uWave[i]; vec2 m = uWaveMore[i].xy;
+    float at = dot(q.yz, vFrom) - q.w * uWaveTime + uWaveMore[i].z, k2 = dot(q.yz, q.yz), keep = exp(-k2 * foot * foot * 0.12);
+    float s = sin(at); high += q.x * s; g += keep * q.x * cos(at) * q.yz;
+    j -= keep * vec3(m.x * q.y, m.y * q.z, m.x * q.z) * s;
+    lost_waves += (1.0 - keep * keep) * q.x * q.x * k2 * 0.5;
+  }
+  g = vec2(j.y * g.x - j.z * g.y, j.x * g.y - j.z * g.x) / max(0.15, j.x * j.y - j.z * j.z);
   // Ripples too small for the physics: two sheets of bumps sliding over each other.
   vec2 a = texture(uDetailTex, vec3(vWorld.xz / 5.3 + uWindWay.xz * uWaveTime * 0.045, uRippleLayer)).xy - 0.5;
   vec2 b = texture(uDetailTex, vec3(vWorld.zx / 2.1 - uWindWay.zx * uWaveTime * 0.07 + 0.3, uRippleLayer)).xy - 0.5;
   vec2 c0 = texture(uDetailTex, vec3(vWorld.xz / 23.0 + uWindWay.xz * uWaveTime * 0.02, uRippleLayer)).xy - 0.5;
   vec2 fine = (a + b * 0.7 + c0 * 1.4) * uRipple / (1.0 + far * 0.02);
-  vec3 n = normalize(vec3(-w.y - fine.x, 1.0, -w.z - fine.y));
+  // Wind roughens the sea with ripples smaller than any of these (Cox and Munk, 1954).
+  float unseen = lost_waves + 0.8 * (0.003 + 0.00512 * uWindy) * (1.0 - 1.0 / pow(1.0 + far * 0.02, 2.0));
+  vec3 n = normalize(vec3(-g.x - fine.x, 1.0, -g.y - fine.y));
+  // Far away, only the sides of waves that face the camera can be seen.
+  n = normalize(n + vec3(v.x, 0.0, v.z) * sqrt(unseen) * 0.9 * (1.0 - abs(v.y)));
   bool under = uEye.y < vWorld.y;
   if (under) n = -n;
   float nv = clamp(dot(n, v), 0.02, 1.0);
@@ -1346,16 +1373,27 @@ void main() {
   vec3 behind = textureLod(uBehind, bent, 0.0).rgb * (1.0 + ca * 1.4 * sun);
   vec3 below = behind * exp(-lost_ * path) + lightIn * vec3(0.012, 0.05, 0.055) * (1.0 - exp(-lost_ * path * 1.3));
   vec3 r = reflect(-v, n); if (!under) r.y = abs(r.y);
-  float rough = clamp(0.05 + far * 0.0009, 0.05, 0.3);
+  float rough = clamp(sqrt(sqrt(2.0 * unseen + 6e-6)), 0.05, 0.62);
   vec3 seen = envAt(r, rough);
   vec4 m = mirror(vWorld + vec3(0.0, 0.05, 0.0), r, rough, jitter);
   seen = mix(seen, m.rgb, m.a);
   Lit o = Lit(vec3(0.0), vec3(0.0));
   addLight(o, n, v, uSunDir, uSunColor * sun, max(0.012, rough * rough), nv, vec3(0.02));
   float foam = smoothstep(0.22, 0.0, deep) * (z < 1.0 ? 1.0 : 0.0) * smoothstep(0.35, 0.75, value2(vWorld.xz * 5.0 + uWaveTime * 0.6) * 0.6 + value2(vWorld.xz * 17.0 - uWaveTime * 0.4) * 0.4 + 0.12);
-  foam += smoothstep(0.55, 1.0, w.x / max(0.12, uWave[0].x * 2.6)) * smoothstep(0.55, 0.85, value2(vWorld.xz * 2.7 + uWaveTime * 0.2) * 0.55 + value2(vWorld.xz * 11.0) * 0.45) * step(0.1, uWave[0].x) * 0.7;
+  // Whitecaps: water that is squeezed hard breaks, and its foam stays behind while the crest runs on.
+  float white = 0.0;
+  if (uWaves > 0) for (int i = 0; i < (uTier < 0.5 ? 2 : 4); i++) white = max(white, smoothstep(uCaps.x, uCaps.y, squeezed(vFrom, float(i) * 0.55)) * (1.0 - float(i) * 0.24));
+  if (white > 0.004) {
+    float lace = value2(vFrom * 1.7) * 0.4 + value2(vFrom * 5.3 + 3.1) * 0.33 + value2(vFrom * 15.0 + uWaveTime * 0.3) * 0.27;
+    foam += mix(smoothstep(1.0 - white * 0.74, 1.3 - white * 0.74, lace + 0.12), white * 0.75, smoothstep(40.0, 220.0, far));
+  }
+  // Sunlight that comes through the thin top of a wave, seen from its shaded side.
+  float through = pow(max(0.0, dot(-v, uSunDir)), 3.0) * smoothstep(0.0, 1.0, high / max(0.05, uWave[0].x * 2.4)) * clamp(0.45 + dot(n.xz, v.xz) * 1.6, 0.0, 1.0);
+  if (!under) below += uSunColor * sun * vec3(0.007, 0.048, 0.046) * through * min(1.0, uWave[0].x * 5.0);
   vec3 c = mix(below, seen, F) + o.shiny;
-  c = mix(c, lightIn * 0.85, clamp(foam, 0.0, 0.9));
+  float froth = 0.78 + 0.3 * (value2(vFrom * 21.0) - 0.5) + 0.25 * (value2(vFrom * 6.0) - 0.5);
+  vec3 onFoam = skyOn(n) + uSunColor * sun * max(0.0, dot(normalize(n + vec3(0.0, 0.4, 0.0)), uSunDir)) / PI;
+  c = mix(c, onFoam * froth, clamp(foam, 0.0, 0.94));
   color = vec4(min(airBetween(c, vWorld, uEye, jitter), vec3(6e4)), 1.0);
 }`;
 
