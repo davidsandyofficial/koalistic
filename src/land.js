@@ -43,6 +43,7 @@ function gullies(x, z, sx, sz) {
   across = s / w;
 }
 
+export const GULLIES = 8; // sizes of gully, each about half the one before
 const REACH = 6; // metres used to measure the slope of the big shapes
 /** Carves gullies into a height function, up to about `depth` metres deep. */
 export function erode(height, x, z, depth) {
@@ -52,7 +53,7 @@ export function erode(height, x, z, depth) {
   let gz = (height(x, z + REACH) - h) / REACH;
   let a = depth;
   let f = 1 / (depth * 5.5);
-  for (let k = 0; k < 6; k++) {
+  for (let k = 0; k < GULLIES; k++) {
     const l = sqrt(gx * gx + gz * gz) + 1e-6;
     const m = (l * l) / (l * l + 0.09);
     const e = a * m * m;
@@ -81,11 +82,10 @@ function toRoad(L, x, z) {
 export const SHOULDER = 1.6; // metres of gravel on either side
 /** The finished land: eroded, with the road cut into it or carried over it. */
 export function landHeight(L, x, z) {
-  const h = erode(L.height, x, z, L.depth);
-  if (!L.route) return h;
+  if (!L.route) return erode(L.height, x, z, L.depth);
   const [side, y] = toRoad(L, x, z);
   const d = abs(side);
-  if (d > 420) return h;
+  if (d > 420) return erode(L.height, x, z, L.depth);
   const half = L.width / 2;
   // Roads are a little higher in the middle, so that rain runs off.
   const crown = y - 0.018 * min(d, half) - 0.05 * max(0, min(d - half, SHOULDER));
@@ -93,7 +93,7 @@ export function landHeight(L, x, z) {
   if (e <= 0) return crown;
   // Near the road the land may only differ a little; further off it does as it likes.
   const room = 0.09 * e + 0.016 * e * e;
-  const off = h - crown;
+  const off = erode(L.height, x, z, L.depth) - crown;
   return crown + off / sqrt(1 + (off * off) / (room * room));
 }
 /** 1 on the road, 2 on its gravel, 0 elsewhere. */

@@ -19,7 +19,7 @@ export function readScene(program, state, held, before, me = 0) {
   if (world) {
     for (const o of world.bodies) {
       if (!o.$active || !o.$visible) continue;
-      scene.bodies.push({ id: o.b, name: `${o.group}[${o.i}]`, shape: o.$shape, material: o.$material, color: o.$color, position: o.$position, facing: o.$facing, centre: world.physics.bodies[o.b].solid.centre });
+      scene.bodies.push({ id: o.b, name: `${o.group}[${o.i}]`, shape: o.$shape, material: o.$material, color: o.$color, position: o.$position, facing: o.$facing, centre: world.physics.bodies[o.b].solid.centre, ...(o.$shape.kind === 'landscape' ? { extra: { steep: o.$steep, high: o.$high, snowline: o.$snowline } } : {}) });
     }
     const { env } = world;
     scene.wind = env.wind;

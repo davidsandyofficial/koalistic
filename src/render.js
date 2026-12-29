@@ -8,15 +8,19 @@ import { originOf } from './scene.js';
 import { PROGRAMS } from './shaders.js';
 import { shapeKey } from './shapes.js';
 import { PUFF, SKY_H, SKY_W, cloudBlock, mainLight, makeSky, warmth } from './sky.js';
+import { surveyOf } from './land.js';
 import { growPattern } from './textures.js';
+import { createVista } from './vista.js';
 
 const NEAR = 0.08;
 const DEEP = 260; // metres from near to far in every sun shadow map
+const DEEP_LAND = 900; // the same where there are hills, which need longer shadows
 const LEVELS = {
-  low: { tier: 0, shadow: 1024, texture: 256, shade: 3, blades: 100, scale: 0.85, shafts: 0, bloom: 5, focus: false, dome: [512, 256] },
-  medium: { tier: 1, shadow: 1536, texture: 512, shade: 4, blades: 220, scale: 1, shafts: 1, bloom: 6, focus: true, dome: [1024, 512] },
-  high: { tier: 2, shadow: 2048, texture: 512, shade: 6, blades: 360, scale: 1, shafts: 1, bloom: 6, focus: true, dome: [2048, 1024] },
+  low: { tier: 0, shadow: 1024, texture: 256, shade: 3, blades: 100, scale: 0.85, shafts: 0, bloom: 5, focus: false, dome: [512, 256], vista: { size: 256, rings: 10 } },
+  medium: { tier: 1, shadow: 1536, texture: 512, shade: 4, blades: 220, scale: 1, shafts: 1, bloom: 6, focus: true, dome: [1024, 512], vista: { size: 512, rings: 9 } },
+  high: { tier: 2, shadow: 2048, texture: 512, shade: 6, blades: 360, scale: 1, shafts: 1, bloom: 6, focus: true, dome: [2048, 1024], vista: { size: 768, rings: 9 } },
 };
+const NEAR_LAND = new Set(['forward', 'grass', 'glass', 'water', 'puffs']); // programs that hills can shade
 export const qualityNames = Object.keys(LEVELS);
 
 // --- 4 by 4 matrices, stored by columns as WebGL wants them -----------------------------------
@@ -104,10 +108,14 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
   const programs = new Map();
   let using = null;
   let unitNext = 0;
-  function use(name) {
+  const extra = new Map();
+  let vista = null; // endless land, when the game has some
+  function use(plain) {
+    const name = vista && NEAR_LAND.has(plain) ? `${plain} by land` : plain;
     let p = programs.get(name);
     if (!p) {
-      const [v, f] = PROGRAMS[name];
+      let [v, f] = PROGRAMS[plain] ?? extra.get(plain);
+      if (name !== plain) f = f.replace('\n', '\n#define LAND 1\n');
       const id = gl.createProgram();
       for (const [type, text] of [[G.VERTEX_SHADER, v], [G.FRAGMENT_SHADER, f]]) {
         const s = gl.createShader(type);
@@ -140,6 +148,7 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
     switch (u.type) {
       case G.FLOAT: return Array.isArray(value) || ArrayBuffer.isView(value) ? gl.uniform1fv(u.at, value) : gl.uniform1f(u.at, value);
       case G.INT: return gl.uniform1i(u.at, value);
+      case G.INT_VEC2: return gl.uniform2iv(u.at, value);
       case G.FLOAT_VEC2: return gl.uniform2fv(u.at, value);
       case G.FLOAT_VEC3: return gl.uniform3fv(u.at, value);
       case G.FLOAT_VEC4: return gl.uniform4fv(u.at, value);
@@ -696,6 +705,7 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
   let timeBefore = 0;
 
   /** Where to put a sun shadow map so that it covers a ball around a point, without shimmering. */
+  let deep = DEEP;
   function sunMatrix(centre, across, dir) {
     const v = lookAt([0, 0, 0], dir.map((x) => -x));
     const texel = across / shadows.size;
@@ -705,11 +715,60 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
     v[12] = -x;
     v[13] = -y;
     v[14] = -c[2];
-    return times(flat(across, -DEEP / 2, DEEP / 2), v);
+    return times(flat(across, -deep / 2, deep / 2), v);
   }
 
-  function render(scene, { eye, target: aim }, seconds = 1 / 60) {
+  /** Everything measured from another place, so that numbers stay small far from the start. */
+  function shifted(scene, by) {
+    const at = (v) => [v[0] - by[0], v[1] - by[1], v[2] - by[2]];
+    const all = (list) => list.map((x) => ({ ...x, at: at(x.at) }));
+    const put = (list) => list.map((x) => ({ ...x, position: at(x.position) }));
+    return {
+      ...scene,
+      bodies: put(scene.bodies), pieces: put(scene.pieces), lamps: all(scene.lamps), fire: all(scene.fire), smoke: all(scene.smoke), sparks: all(scene.sparks),
+      cloths: scene.cloths.map((c) => ({ ...c, points: c.points.map((v, i) => v - by[i % 3]) })),
+      water: scene.water && { ...scene.water, level: scene.water.level - by[1], waves: scene.water.waves.map((q) => ({ ...q, shift: q.shift + q.kx * by[0] + q.kz * by[2] })) },
+    };
+  }
+  /** Gets endless land ready, and moves everything so that its base is the middle of the world. */
+  let landBody = null;
+  let ground = [0, 0, 0]; // where the drawing's own zero is
+  function settle(scene, eye, aim) {
+    landBody = scene.bodies.find((b) => b.shape.kind === 'landscape') ?? null;
+    if (vista && vista.shape !== landBody?.shape) {
+      vista.remove();
+      vista = null;
+    }
+    if (!landBody) {
+      deep = DEEP;
+      if (ground.some((v) => v)) rebased([-ground[0], -ground[1], -ground[2]]);
+      ground = [0, 0, 0];
+      return [scene, eye, aim];
+    }
+    deep = DEEP_LAND;
+    vista ??= createVista(gl, kit, landBody.shape, level.vista, surveyOf);
+    const { position: p } = landBody;
+    vista.rebase([eye[0] - p[0], 0, eye[2] - p[2]]);
+    const next = [vista.base[0] + p[0], p[1], vista.base[1] + p[2]];
+    if (next.some((v, i) => v !== ground[i])) {
+      rebased([next[0] - ground[0], next[1] - ground[1], next[2] - ground[2]]);
+      ground = next;
+    }
+    const near = shifted({ ...scene, bodies: scene.bodies.filter((b) => b !== landBody) }, ground);
+    return [near, sub(eye, ground), sub(aim, ground)];
+  }
+  /** Moves what is remembered from the last frame to the new base. */
+  function rebased(by) {
+    const move = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, ...by, 1];
+    if (before) before = { ...before, eye: sub(before.eye, by), steady: times(before.steady, move), view: times(before.view, move), S: before.S.map((m) => times(m, move)) };
+    for (const m of was.values()) [m[3], m[7], m[11]] = [m[3] - by[0], m[7] - by[1], m[11] - by[2]];
+    for (const p of puffs) p.at = sub(p.at, by);
+  }
+  const kit = { define: (name, sources) => extra.set(name, sources), use, set, bind, texture, triangle };
+
+  function render(whole, { eye: eyeAt, target: aimAt }, seconds = 1 / 60) {
     if (gl.isContextLost()) return;
+    const [scene, eye, aim] = settle(whole, eyeAt, aimAt);
     const [cw, ch] = [canvas.width, canvas.height];
     const w = Math.max(16, Math.round(cw * scale));
     const h = Math.max(16, Math.round(ch * scale));
@@ -735,6 +794,10 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
     const back = inverse(view);
     const older = past ? before.steady : steady;
     const { light } = sky;
+    if (vista) {
+      vista.update(eye, light.direction);
+      vista.select(eye, sidesOf(steady));
+    }
 
     // Lights: the brightest and nearest first.
     const lamps = [...scene.lamps.map((l) => ({ ...l, d: Math.hypot(...sub(l.at, eye)) })), ...scene.fire.map((f, i) => ({ at: [f.at[0], f.at[1] + f.size * 0.6, f.at[2]], power: 2600 * f.size * f.size * (0.85 + 0.3 * Math.sin(scene.time * 13 + i * 7) * Math.sin(scene.time * 23.7 + i)), warmth: 1900, d: Math.hypot(...sub(f.at, eye)) }))]
@@ -748,7 +811,7 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
     gl.enable(G.CULL_FACE);
     gl.depthFunc(G.LEQUAL);
     const f = unit(sub(aim, eye));
-    const reach = [9, 34, 140];
+    const reach = vista ? [12, 60, 360] : [9, 34, 140];
     const ahead = Math.hypot(f[0], f[2]) || 1;
     lawnAt = [eye[0] + (f[0] / ahead) * lawnReach() * 0.72, eye[2] + (f[2] / ahead) * lawnReach() * 0.72];
     const S = [];
@@ -801,6 +864,12 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
       surfaces();
       solids(setLook, opaque);
     }
+    if (vista) {
+      use('landPrepass');
+      shared();
+      landUniforms(scene);
+      vista.draw();
+    }
     const lawn = grassPatch(scene);
     if (lawn) {
       gl.disable(G.CULL_FACE);
@@ -847,7 +916,7 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
       bind('uShadowRaw', shadows.t, G.TEXTURE_2D_ARRAY, raw);
       bind('uShadow', shadows.t, G.TEXTURE_2D_ARRAY, compare);
       set('uShadowView', S.flatMap((m) => [...m]));
-      set('uShadowSize', [...reach, DEEP]);
+      set('uShadowSize', [...reach, deep]);
       set('uShadowTexel', 1 / shadows.size);
       set('uFrame', frame % 64);
       set('uTier', level.tier);
@@ -877,6 +946,7 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
         })));
       }
       surfaces();
+      if (vista) vista.share();
     };
     onto(s.lightTo, w, h);
     use('sky');
@@ -897,6 +967,12 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
       use('forward');
       lit();
       solids(setLook, opaque);
+    }
+    if (vista) {
+      use('land');
+      lit();
+      landUniforms(scene);
+      vista.draw();
     }
     if (lawn) {
       gl.disable(G.CULL_FACE);
@@ -1016,6 +1092,24 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
     timeBefore = scene.time;
     s.fresh = false;
     lastView = steady;
+  }
+  /** The six sides of what a camera sees, as planes that point inwards. */
+  function sidesOf(m) {
+    const row = (i) => [m[i], m[4 + i], m[8 + i], m[12 + i]];
+    const [x, y, z, w] = [0, 1, 2, 3].map(row);
+    return [x, y].flatMap((a) => [w.map((v, i) => v + a[i]), w.map((v, i) => v - a[i])]).concat([w.map((v, i) => v + z[i])]);
+  }
+  function landUniforms(scene) {
+    const { shape, material, color, extra: more } = landBody;
+    const kinds = [material, more.steep, more.high, shape.route && 'asphalt', shape.route && 'gravel'];
+    const list = kinds.map((name) => (name ? look(name) : null));
+    vista.share();
+    vista.shareSlopes();
+    surfaces();
+    set('uGround', list.flatMap((l) => (l ? [patternLayer(l.m.pattern), l.m.grain, l.m.rough, 1] : [0, 1, 1, 0])));
+    set('uGroundColor', list.flatMap((l, i) => (!l ? [0, 0, 0] : i === 0 && color ? linear(color) : l.base)));
+    set('uGroundShift', list.flatMap((l) => vista.wrap((l?.m.grain ?? 1) * 1024)));
+    set('uAlps', [more.snowline - ground[1], shape.width / 2, vista.wrap(10)[1], 0]);
   }
   let lastView = null;
   let fixedExposure = 0;

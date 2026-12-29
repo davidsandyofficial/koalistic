@@ -1,6 +1,8 @@
 // Translates the functions that shape land into GLSL, so that the graphics card can work out
 // millions of heights itself. land.js holds the same sums for the physics.
 
+import { GULLIES } from './land.js';
+
 /** What the translated functions need: noise, erosion, roads and surveys, as in land.js and maths.js. */
 export const LAND_MATHS = `
 const float PI_ = 3.14159265358979;
@@ -139,7 +141,7 @@ float height_(vec2 p) { return ${strip(height)}(p.x, p.y); }
 float eroded_(vec2 p, float finest) {
   float h = height_(p); ${depth > 0 ? `
   vec2 g = vec2(height_(p + vec2(6, 0)) - h, height_(p + vec2(0, 6)) - h) / 6.0; float a = ${f(depth)}; float f = 1.0 / ${f(depth * 5.5)};
-  for (int k = 0; k < 6; k++) {
+  for (int k = 0; k < ${GULLIES}; k++) {
     if (f * finest > 0.45) break; // finer than this picture of the land can show
     float l = length(g) + 1e-6; float m = l * l / (l * l + 0.09); float e = a * m * m; if (e < 0.004) break;
     vec2 s = vec2(-g.y, g.x) / l; vec2 c = gullies_(p * f + float(k) * vec2(5.13, 9.71), s);

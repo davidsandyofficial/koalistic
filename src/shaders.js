@@ -1,6 +1,8 @@
 // The programs that run on the graphics card. All light is in kilolux and linear colour until
 // the last step, which exposes and develops the picture the way a camera would.
 
+import { LAND_LIGHT, LAND_LOOKUP, LAND_VERTEX } from './vista.js';
+
 const HEAD = `#version 300 es
 precision highp float;
 precision highp int;
@@ -375,6 +377,119 @@ void main() { vec3 p = aPlace; p.y *= aMore.z; vec4 q = vec4(p, 1.0); gl_Positio
 const NOTHING = `${HEAD}
 void main() {}`;
 
+/** The surface of endless land: grass or whatever the game says, rock, scree, snow and the road. */
+const LAND_SURFACE = `
+struct Surface { vec3 color; float rough, metal, shade; vec3 normal; vec3 glow; };
+in vec3 vWorld;
+in vec4 vNow, vWas;
+in float vMix;
+flat in int vRing;
+uniform vec3 uEye;
+uniform sampler2DArray uColorTex, uDetailTex;
+uniform highp sampler2DArray uLandB; // slope, distance from the middle of the road, patchiness
+uniform vec4 uGround[5]; // for ground, steep, high, road and gravel: layer, metres per repeat, roughness, and 1 if it exists
+uniform vec3 uGroundColor[5];
+uniform vec2 uGroundShift[5];
+uniform vec4 uAlps; // snow line, half the width of the road, how far along it the base is, height of the land's own zero
+/** One kind of ground, at whatever size of repeat suits the distance, so that it never looks flat or tiled. */
+void ground(int i, vec3 n, float far, bool sides, out vec3 color, out vec3 bump_, out vec3 other) {
+  vec4 g = uGround[i];
+  vec3 p = vec3(vWorld.x + uGroundShift[i].x, vWorld.y, vWorld.z + uGroundShift[i].y) / g.y;
+  float o = max(0.0, log2(far / (g.y * 5.0)));
+  float o0 = floor(o), f = smoothstep(0.15, 0.85, o - o0);
+  vec3 w = sides ? pow(abs(n), vec3(5.0)) : vec3(0.0, 1.0, 0.0);
+  w /= w.x + w.y + w.z;
+  vec4 c = vec4(0.0), d = vec4(0.0);
+  vec3 b = vec3(0.0);
+  for (int k = 0; k < 2; k++) {
+    float share = k == 0 ? 1.0 - f : f;
+    if (share < 0.01) continue;
+    vec3 q = p / exp2(o0 + float(k));
+    vec2 dx = dFdx(q.xz), dy = dFdy(q.xz);
+    if (w.y > 0.02) { c += textureGrad(uColorTex, vec3(q.xz, g.x), dx, dy) * w.y * share; vec4 t = textureGrad(uDetailTex, vec3(q.xz, g.x), dx, dy); d += t * w.y * share; b += vec3(t.x * 2.0 - 1.0, 0.0, t.y * 2.0 - 1.0) * w.y * share; }
+    if (w.x > 0.02) { c += texture(uColorTex, vec3(q.zy, g.x)) * w.x * share; vec4 t = texture(uDetailTex, vec3(q.zy, g.x)); d += t * w.x * share; b += vec3(0.0, t.y * 2.0 - 1.0, t.x * 2.0 - 1.0) * w.x * share; }
+    if (w.z > 0.02) { c += texture(uColorTex, vec3(q.xy, g.x)) * w.z * share; vec4 t = texture(uDetailTex, vec3(q.xy, g.x)); d += t * w.z * share; b += vec3(t.x * 2.0 - 1.0, t.y * 2.0 - 1.0, 0.0) * w.z * share; }
+  }
+  color = uGroundColor[i] * c.rgb * (255.0 / 128.0);
+  bump_ = b;
+  other = vec3(clamp(g.z * d.z * (255.0 / 128.0), 0.02, 1.0), d.w, c.a);
+}
+void blend(inout vec3 color, inout vec3 b, inout vec3 o, int i, vec3 n, float far, bool sides, float share) {
+  if (share < 0.004) return;
+  vec3 c2, b2, o2; ground(i, n, far, sides, c2, b2, o2);
+  color = mix(color, c2, share); b = mix(b, b2, share); o = mix(o, o2, share);
+}
+Surface surface() {
+  Surface s; s.glow = vec3(0.0); s.metal = 0.0;
+  vec4 a = textureLod(uLandB, vec3(vWorld.xz * uRing[vRing].x + uRing[vRing].yz, float(vRing)), 0.0);
+  if (vMix > 0.0) { int k = vRing + 1; a = mix(a, textureLod(uLandB, vec3(vWorld.xz * uRing[k].x + uRing[k].yz, float(k)), 0.0), vMix); }
+  float far = distance(uEye, vWorld);
+  vec3 n = normalize(vec3(-a.x, 1.0, -a.y));
+  float patch_ = a.w, side = abs(a.z);
+  float over = uAlps.y > 0.0 ? side - uAlps.y : 1e3; // metres outside the edge of the road
+  vec3 color, b, o;
+  float speck = value2(vWorld.xz * 0.9) - 0.5;
+  bool onRoad = over < -0.35;
+  if (!onRoad) {
+    ground(0, n, far, false, color, b, o);
+    // Grass is never one green: dry and lush patches at several sizes.
+    float dry = clamp(0.5 + patch_ * 0.9 + speck * 0.18, 0.0, 1.0);
+    color *= mix(vec3(0.72, 0.86, 0.66), vec3(1.32, 1.12, 0.92), dry);
+    float tall = vWorld.y - uAlps.x;
+    float rough_ = (o.z - 0.5) * 0.16 + patch_ * 0.12;
+    float bare = max(smoothstep(0.83, 0.70, n.y + rough_), uGround[2].w * smoothstep(-420.0, -120.0, tall + patch_ * 260.0 + (0.8 - n.y) * 300.0));
+    if (uGround[1].w > 0.5 && bare > 0.004) {
+      vec3 c2, b2, o2; ground(1, n, far, true, c2, b2, o2);
+      // Bands and stains, then paler broken stone where it lies less steeply.
+      float band = value2(vec2(vWorld.y * 0.05 + patch_ * 2.0, patch_ * 3.0));
+      c2 *= mix(vec3(0.74, 0.76, 0.80), vec3(1.18, 1.10, 1.0), band * 0.7 + 0.3 * o2.z);
+      float scree = smoothstep(0.72, 0.84, n.y + rough_ * 0.7);
+      c2 = mix(c2, c2 * vec3(1.22, 1.17, 1.1), scree); b2 *= mix(1.0, 0.6, scree);
+      color = mix(color, c2, bare); b = mix(b, b2, bare); o = mix(o, o2, bare);
+    }
+    if (uGround[2].w > 0.5) {
+      float lying = smoothstep(0.56, 0.72, n.y + (o.z - 0.5) * 0.22 + speck * 0.05);
+      float snow = smoothstep(-60.0, 130.0, tall + patch_ * 240.0 - (n.y < 0.8 ? 40.0 : 0.0) + (o.z - 0.5) * 90.0) * lying;
+      blend(color, b, o, 2, n, far, false, snow);
+    }
+    if (over < 6.0) {
+      float grit = smoothstep(1.9, 1.1, over + (o.z - 0.5) * 1.1 + speck * 0.9);
+      blend(color, b, o, 4, n, far, false, grit);
+    }
+  } else { color = vec3(0.0); b = vec3(0.0); o = vec3(1.0, 1.0, 0.5); }
+  if (over < 0.4) {
+    vec3 c2, b2, o2; ground(3, n, far, false, c2, b2, o2);
+    float along = vWorld.z + uAlps.z;
+    float x = a.z;
+    // Old seal: paler where wheels polish it, darker between, patched and stained.
+    float lane = abs(abs(x) - uAlps.y * 0.5);
+    float worn = exp(-pow((lane - 0.75) * 2.6, 2.0));
+    c2 *= 1.45 + 0.24 * worn - 0.16 * exp(-lane * lane * 14.0) + patch_ * 0.22 + speck * 0.1;
+    o2.x = mix(o2.x, o2.x * 0.8, worn);
+    b2 *= mix(1.0, 0.65, worn);
+    // Painted lines, worn through by grit.
+    float px = max(fwidth(x), 1e-4) * 0.75;
+    float middle = 1.0 - smoothstep(0.055 - px, 0.055 + px, abs(x));
+    float dash = fract(along / 10.0) * 10.0, pz = max(fwidth(along), 1e-4);
+    middle *= smoothstep(-pz, pz, dash - 0.02) * (1.0 - smoothstep(3.0 - pz, 3.0 + pz, dash));
+    float edge = 1.0 - smoothstep(0.05 - px, 0.05 + px, abs(abs(x) - (uAlps.y - 0.28)));
+    float paint = max(middle, edge) * min(1.0, 0.075 / px) * smoothstep(0.12, 0.42, o2.z + 0.24 + speck * 0.35 + patch_ * 0.12);
+    c2 = mix(c2, vec3(0.62, 0.61, 0.57), paint * 0.88);
+    o2.x = mix(o2.x, 0.55, paint);
+    float share = smoothstep(0.12, -0.12, over + (o.z - 0.5) * 0.22 + speck * 0.24);
+    if (onRoad) { color = c2; b = b2; o = o2; }
+    else { color = mix(color, c2, share); b = mix(b, b2, share); o = mix(o, o2, share); }
+  }
+  s.color = min(color, vec3(0.97));
+  s.normal = normalize(n + b * mix(1.0, 0.75, smoothstep(300.0, 6000.0, far)));
+  s.rough = o.x;
+  s.shade = mix(1.0, o.y, 0.8);
+  vec3 dx = dFdx(s.normal), dy = dFdy(s.normal);
+  s.rough = sqrt(sqrt(clamp(s.rough * s.rough * s.rough * s.rough + min(0.18, 0.25 * (dot(dx, dx) + dot(dy, dy))), 0.0, 1.0)));
+  return s;
+}
+`;
+
 /** Light that falls on a surface: sun, lamps, sky, and what the screen shows of its surroundings. */
 const LIGHT = `
 uniform mat4 uView, uViewBefore, uViewBack;
@@ -395,6 +510,9 @@ uniform float uLampShadow; // which lamp has the shadow map, or -1
 uniform vec3 uEyeAt;
 uniform float uRolling; // 1 for land, whose flat triangles would otherwise shade themselves
 
+#ifdef LAND
+${LAND_LOOKUP}${LAND_LIGHT}
+#endif
 float ggx(float nh, float a) { float a2 = a * a, d = nh * nh * (a2 - 1.0) + 1.0; return a2 / (PI * d * d); }
 float smithV(float nv, float nl, float a) { float a2 = a * a; return 0.5 / max(1e-5, nl * sqrt(nv * nv * (1.0 - a2) + a2) + nv * sqrt(nl * nl * (1.0 - a2) + a2)); }
 vec3 fresnel(vec3 f0, float c) { float x = 1.0 - c, x2 = x * x; return f0 + (clamp(50.0 * dot(f0, vec3(0.333)), 0.0, 1.0) - f0) * x2 * x2 * x; }
@@ -514,12 +632,19 @@ vec3 shine(Surface s, vec3 p, vec3 v, float softness, float sheen, float thin, f
   vec2 uv = gl_FragCoord.xy / uScreen;
   float shade = min(texture(uShade, uv).r, 1.0) * s.shade;
   float sky = open_(p, n, turn);
+#ifdef LAND
+  vec2 hills = behindHills(p, uEyeAt);
+  sky *= mix(1.0, hills.y, 0.9);
+#endif
   Lit o = Lit(vec3(0.0), vec3(0.0));
   // The sun is a disc, not a point, so very smooth things show a round glint.
   vec3 light = uSunColor;
   float seen = 0.0;
   if (dot(n, uSunDir) > 0.0 && light.r + light.g + light.b > 0.0) {
     seen = sunlight(p, n, turn);
+#ifdef LAND
+    seen *= hills.x;
+#endif
     // Close up only: far away, a pixel covers more than the gaps this looks for.
     float off = distance(uEyeAt, p);
     if (uTier > 0.5 && seen > 0.0 && off < 14.0) seen *= mix(contact(p + n * (0.004 + off * 0.0012), uSunDir, 0.22, jitter), 1.0, smoothstep(7.0, 14.0, off));
@@ -596,6 +721,10 @@ vec3 airBetween(vec3 color, vec3 p, vec3 eye, float jitter) {
       lit += s / 10.0;
     }
   }
+#ifdef LAND
+  float sunny = sunnyAir(eye, dir, far, jitter);
+  lit = min(lit, 1.0) * sunny; glow *= mix(0.62, 1.0, sunny);
+#endif
   vec3 fogLight = glow * 0.85 + uSunColor * ph * lit * 0.55;
   return color * clear + fogLight * (1.0 - clear);
 }
@@ -615,6 +744,29 @@ void main() {
   }
   vec3 c = shine(s, vWorld, v, uTouch.x, uTouch.y, uTouch.z, jitter);
   color = vec4(min(airBetween(c, vWorld, uEye, jitter), vec3(6e4)), 1.0);
+}`;
+
+const LAND_FORWARD = `${HEAD}${PI}${HASH}${SKY}
+#ifndef LAND
+#define LAND 1
+#endif
+${LAND_SURFACE.slice(0, LAND_SURFACE.indexOf('in vec3'))}${LIGHT}${LAND_SURFACE.slice(LAND_SURFACE.indexOf('in vec3'))}
+out vec4 color;
+void main() {
+  Surface s = surface();
+  float jitter = dither(gl_FragCoord.xy, uFrame);
+  vec3 c = shine(s, vWorld, normalize(uEye - vWorld), 0.0, 0.0, 0.0, jitter);
+  color = vec4(min(airBetween(c, vWorld, uEye, jitter), vec3(6e4)), 1.0);
+}`;
+const LAND_PREPASS = `${HEAD}${PI}${HASH}${LAND_LOOKUP}${LAND_SURFACE}
+layout(location = 0) out vec4 oNormal;
+layout(location = 1) out vec4 oMove;
+uniform vec4 uJitter;
+void main() {
+  Surface s = surface();
+  oNormal = vec4(s.normal, s.rough);
+  vec2 a = vNow.xy / vNow.w - uJitter.xy, b = vWas.xy / vWas.w - uJitter.zw;
+  oMove = vec4((a - b) * 0.5, 0.0, 1.0);
 }`;
 
 const SKYDOME = `${HEAD}${PI}${HASH}${SKY}
@@ -1026,6 +1178,7 @@ export const PROGRAMS = {
   shadow: [SHADOW_VERTEX, NOTHING],
   prepass: [solidVertex(false), PREPASS], forward: [solidVertex(false), FORWARD], glass: [solidVertex(false), GLASS],
   grassPrepass: [solidVertex(true), PREPASS], grass: [solidVertex(true), FORWARD],
+  landPrepass: [LAND_VERTEX, LAND_PREPASS], land: [LAND_VERTEX, LAND_FORWARD],
   water: [WATER_VERTEX, WATER], puffs: [PUFF_VERTEX, PUFFS],
   smooth: [FULL, SMOOTH], bloomDown: [FULL, BLOOM_DOWN], bloomUp: [FULL, BLOOM_UP], meter: [FULL, METER], focus: [FULL, FOCUS], develop: [FULL, DEVELOP], copy: [FULL, COPY],
 };
