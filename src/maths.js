@@ -142,6 +142,11 @@ export function approach(value, target, most) {
   return gap > 0 ? value + most : value - most;
 }
 
+/** Mountain chains seen from above: 1 along sharp crests, falling to about 0 between them. */
+export const ridges = (x, y, z = 0) => {
+  const n = noise(x, y, z);
+  return Math.max(0, 1 - 1.7 * Math.sqrt(n * n + 0.003));
+};
 export const ease = (t) => {
   const x = clamp(t, 0, 1);
   return x * x * (3 - 2 * x);

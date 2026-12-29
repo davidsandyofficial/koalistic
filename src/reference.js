@@ -16,6 +16,7 @@ export const NEW_FUNCTIONS = [
   fn('any', 'pow', ['x: num', 'power: num'], 'num', 'x to any power; x^2 is quicker for whole powers'),
   fn('any', 'asin', ['x: num'], 'num', 'the angle whose sine is x'),
   fn('any', 'acos', ['x: num'], 'num', 'the angle whose cosine is x'),
+  fn('any', 'ridges', ['x: num', 'y: num', 'z?: num'], 'num', 'like noise, but with sharp crests: 1 along a ridge, falling to 0 between. Good for mountains'),
   fn('any', 'ease', ['x: num'], 'num', 'turns 0 to 1 into a smooth start and stop'),
   fn('any', 'noise', ['x: num', 'y?: num', 'z?: num'], 'num', 'smooth random hills from about -1 to 1, the same every time'),
   fn('any', 'survey', ['file: text', 'x: m', 'z: m'], 'm', 'height of real land from a .land file, with its middle at 0, 0. Make the file with koalistic survey'),

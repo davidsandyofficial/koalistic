@@ -390,12 +390,13 @@ uniform highp sampler2DArray uLandB; // slope, distance from the middle of the r
 uniform vec4 uGround[5]; // for ground, steep, high, road and gravel: layer, metres per repeat, roughness, and 1 if it exists
 uniform vec3 uGroundColor[5];
 uniform vec2 uGroundShift[5];
+const float uReps[5] = float[5](7.0, 14.0, 7.0, 6.0, 7.0); // repeats across the view before the pattern doubles in size
 uniform vec4 uAlps; // snow line, half the width of the road, how far along it the base is, height of the land's own zero
 /** One kind of ground, at whatever size of repeat suits the distance, so that it never looks flat or tiled. */
 void ground(int i, vec3 n, float far, bool sides, out vec3 color, out vec3 bump_, out vec3 other) {
   vec4 g = uGround[i];
   vec3 p = vec3(vWorld.x + uGroundShift[i].x, vWorld.y, vWorld.z + uGroundShift[i].y) / g.y;
-  float o = max(0.0, log2(far / (g.y * 5.0)));
+  float o = max(0.0, log2(far / (g.y * uReps[i])));
   float o0 = floor(o), f = smoothstep(0.15, 0.85, o - o0);
   vec3 w = sides ? pow(abs(n), vec3(5.0)) : vec3(0.0, 1.0, 0.0);
   w /= w.x + w.y + w.z;

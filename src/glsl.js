@@ -21,6 +21,8 @@ float noise_(float x, float y, float z) {
   return mix(flat_(i, a, f.xy), flat_(i + ivec3(0, 0, 1), a - vec3(0, 0, 1), f.xy), f.z); }
 float noise_(float x, float y) { vec3 p = vec3(x, y, 0.0); vec3 q = floor(p); vec3 a = p - q; return flat_(ivec3(q), a, fade_(a).xy); }
 float noise_(float x) { return noise_(x, 0.0); }
+float ridges_(float x, float y, float z) { float n = noise_(x, y, z); return max(0.0, 1.0 - 1.7 * sqrt(n * n + 0.003)); }
+float ridges_(float x, float y) { return ridges_(x, y, 0.0); }
 float ease_(float t) { return smoothstep(0.0, 1.0, t); }
 float round_(float x) { return floor(x + 0.5); }
 float power_(float a, int n) { float r = 1.0; for (int i = 0; i < abs(n); i++) r *= a; return n < 0 ? 1.0 / r : r; }
@@ -47,7 +49,7 @@ export const constant = (name, v) => (Array.isArray(v) ? `const vec${v.length} c
 
 const TYPES = { num: 'float', bool: 'bool', vec2: 'vec2', vec3: 'vec3' };
 const SAME = new Set(['abs', 'min', 'max', 'clamp', 'sign', 'floor', 'ceil', 'sqrt', 'sin', 'cos', 'tan', 'mod', 'length', 'dot', 'cross', 'distance', 'vec2', 'vec3', 'exp', 'log', 'pow', 'asin', 'acos']);
-const OWN = { lerp: 'mix', atan2: 'atan', noise: 'noise_', ease: 'ease_', round: 'round_', normalize: 'normalize' };
+const OWN = { lerp: 'mix', atan2: 'atan', noise: 'noise_', ridges: 'ridges_', ease: 'ease_', round: 'round_', normalize: 'normalize' };
 
 /**
  * @param {object} program a checked syntax tree
@@ -143,7 +145,7 @@ float eroded_(vec2 p, float finest) {
   vec2 g = vec2(height_(p + vec2(6, 0)) - h, height_(p + vec2(0, 6)) - h) / 6.0; float a = ${f(depth)}; float f = 1.0 / ${f(depth * 5.5)};
   for (int k = 0; k < ${GULLIES}; k++) {
     if (f * finest > 0.45) break; // finer than this picture of the land can show
-    float l = length(g) + 1e-6; float m = l * l / (l * l + 0.09); float e = a * m * m; if (e < 0.004) break;
+    float l = length(g) + 1e-6; float m = l * l / (l * l + 0.09); float e = a * m * m * m; if (e < 0.004) break;
     vec2 s = vec2(-g.y, g.x) / l; vec2 c = gullies_(p * f + float(k) * vec2(5.13, 9.71), s);
     h += e * (c.x - 0.3); g -= e * c.y * 3.77 * f * s; a *= 0.48; f *= 1.97; }` : ''}
   return h; }

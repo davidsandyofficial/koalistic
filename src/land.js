@@ -56,7 +56,7 @@ export function erode(height, x, z, depth) {
   for (let k = 0; k < GULLIES; k++) {
     const l = sqrt(gx * gx + gz * gz) + 1e-6;
     const m = (l * l) / (l * l + 0.09);
-    const e = a * m * m;
+    const e = a * m * m * m;
     if (e < 0.004) break;
     const [sx, sz] = [-gz / l, gx / l];
     gullies(x * f + k * 5.13, z * f + k * 9.71, sx, sz);
