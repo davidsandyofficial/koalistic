@@ -4,6 +4,8 @@
 // gap is the distance between the surfaces (negative when they overlap), and id names the
 // point, so that the solver can carry its memory over to the next tick.
 
+import { CELL, endlessAt } from './land.js';
+
 const { abs, sqrt, min, max } = Math;
 const sq = (x) => x * x; // ** may differ between browsers
 
@@ -471,6 +473,7 @@ function slopesOf(T) {
 
 /** Height and slope of terrain at a place, in the land's own space. Outside it, the edge carries on. */
 export function landAt(T, x, z) {
+  if (T.kind === 'landscape') return endlessAt(T, x, z, land);
   const u = (x + T.across / 2) / T.step;
   const v = (z + T.across / 2) / T.step;
   const i = min(T.n - 2, max(0, Math.floor(u)));
@@ -585,7 +588,7 @@ export function rayPart(part, o, d, most) {
   // Walk over the land a step at a time, then close in on the crossing.
   const over = (t) => p[1] + v[1] * t - landAt(T, p[0] + v[0] * t, p[2] + v[2] * t)[0];
   if (over(0) < 0) return Infinity;
-  const stride = T.step / max(0.2, sqrt(v[0] * v[0] + v[2] * v[2]));
+  const stride = (T.step ?? CELL) / max(0.2, sqrt(v[0] * v[0] + v[2] * v[2]));
   for (let t = 0; t < most; t += stride) {
     const end = min(most, t + stride);
     if (over(end) >= 0) continue;

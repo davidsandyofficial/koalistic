@@ -1,5 +1,6 @@
 // The 3D world a game plays in: ties its entities to the physics, and answers its questions.
 
+import { landAt } from './collide.js';
 import { waveAt } from './water.js';
 import { MATERIALS, makeMaterial } from './materials.js';
 import { createCloths } from './cloth.js';
@@ -32,6 +33,9 @@ export const makers = {
   },
 };
 const line = (a, b) => (Array.isArray(b) ? { a: id(a), b: -1, point: b } : own(a, b));
+
+/** Bodies made of land. While a game is being set up, only the ones declared so far. */
+const landsIn = (S) => Object.keys(S).flatMap((k) => (k[0] === '$' && Array.isArray(S[k]) ? S[k].filter((o) => o?.$shape && solids.isLand(o.$shape)) : []));
 
 /** Finds a material by name, the game's own ones first. */
 export function materialFinder(program) {
@@ -69,7 +73,8 @@ export function setUp(state, program, models) {
   for (const l of links) if (l.kind === 'wheel') l.share = wheels.get(l.a);
   const physics = createPhysics(bodies.map((o) => ({ shape: o.$shape, material: find(o.$material), ...(o.$mass === null ? {} : { mass: Math.max(1e-6, o.$mass) }) })), links, models);
   const cloth = createCloths(program.cloths(state), find);
-  state.world = { physics, bodies, memory: physics.start(bodies), cloth, threads: cloth.start(), paths: createPaths(), env: surroundings(program.world(state), 0) };
+  const lands = bodies.flatMap((o, i) => (solids.isLand(o.$shape) ? [i] : []));
+  state.world = { physics, bodies, lands, memory: physics.start(bodies), cloth, threads: cloth.start(), paths: createPaths(), env: surroundings(program.world(state), 0) };
 }
 
 /** Moves the world on by one tick. */
@@ -123,6 +128,14 @@ export const actions = {
     if (far < 1e-6) return true;
     const hit = S.world.physics.ray(S.world.bodies, from, gap, far, id(skip));
     return hit.body === -1 || hit.body === o.b;
+  },
+  land_height(S, x, z) {
+    let best = -Infinity;
+    for (const o of S.world ? S.world.lands.map((i) => S.world.bodies[i]) : landsIn(S)) {
+      const at = o.$shape.kind === 'ground' ? o.$position[1] : landAt(o.$shape, x - o.$position[0], z - o.$position[2])[0] + o.$position[1];
+      if (at > best && o.$active) best = at;
+    }
+    return best === -Infinity ? 0 : best;
   },
   way: (S, from, to, clearance = 0.4) => S.world.paths.way(S.world, from, to, clearance),
   water_height(S, at) {

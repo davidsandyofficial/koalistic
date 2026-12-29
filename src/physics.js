@@ -9,8 +9,9 @@
 // at the start of a tick and written back at the end. Everything else a tick needs to remember
 // is in the state made by start(), which can be copied for replays, bots and online play.
 
+import { onRoad } from './land.js';
 import { anyLand, hullHull, rayPart, roundHull, roundRound, struck } from './collide.js';
-import { meet } from './materials.js';
+import { MATERIALS, meet } from './materials.js';
 import { atan2, rotate } from './maths.js';
 import { solid } from './shapes.js';
 import { makeWaves, waveAt } from './water.js';
@@ -28,6 +29,7 @@ const BOUNCE_FROM = 0.25; // m/s, gentler touches don't bounce
 const SLEEP_AFTER = 0.5; // s
 const SLEEP_BELOW = 0.04; // m/s
 const SLOT = 20; // numbers remembered for each joint
+const ROAD = [null, MATERIALS.get('asphalt'), MATERIALS.get('gravel')];
 export const SLOTS = { speed: 7, power: 8, cut: 9, angle: 11, wheelSpin: 12, steer: 13, drive: 14, brake: 15, squash: 16, load: 17, slip: 18, turned: 19 };
 const AIR_THICKNESS = 1.5e-5; // m^2/s, kinematic viscosity
 export const WATER = 1000; // kg/m^3
@@ -468,7 +470,8 @@ export function createPhysics(defs, links = [], models = new Map()) {
       const pair = min(a, b) * N + max(a, b);
       if (points.some((p) => p.gap < 0.003)) touches.set(pair, touches.get(pair) ?? 0);
       if (ghost) return;
-      const mix = meet(bodies[a].material, bodies[b].material);
+      const land = B.land?.route ? onRoad(B.land, points[0]?.x ?? 0, points[0]?.z ?? 0) : 0;
+      const mix = meet(bodies[a].material, land ? ROAD[land] : bodies[b].material);
       const key = A.id * parts.length + B.id;
       const old = state.memory.get(key);
       const live = { a, b, pair, key, friction: mix.friction, bounce: mix.bounce, roll: mix.roll * min(A.r || A.turns || Infinity, B.r || B.turns || Infinity, bodies[a].solid.radius, bodies[b].solid.radius), old, points: [], spin: [0, 0, 0], stiff: im[a] === 0 || im[b] === 0 };
@@ -1235,7 +1238,10 @@ export function createPhysics(defs, links = [], models = new Map()) {
     j.n = n;
     // Forces act at the ground, seen from the car's centre.
     j.at = [0, 1, 2].map((k) => from[k] + down[k] * hit.distance - px[a * 3 + k]);
-    j.grip = sqrt(1.1 * (hit.body < 0 ? 0.8 : bodies[hit.body].material.friction)) * 1.05;
+    const under = hit.body < 0 ? null : bodies[hit.body];
+    const shape = under?.solid.parts[0].land;
+    const road = shape?.route ? onRoad(shape, px[a * 3] + j.at[0], px[a * 3 + 2] + j.at[2]) : 0;
+    j.grip = sqrt(1.1 * (road ? ROAD[road].friction : under ? under.material.friction : 0.8)) * 1.05;
   }
   const sinSmall = (x) => {
     const t = min(1.2, max(-1.2, x));

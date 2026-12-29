@@ -1,5 +1,6 @@
 import { check } from './checker.js';
 import { generate } from './codegen.js';
+import { landCode } from './glsl.js';
 import { SyntaxStop, applyEdits, formatDiagnostic } from './diagnostics.js';
 import { PARTS, link } from './link.js';
 import { parse } from './parser.js';
@@ -39,7 +40,12 @@ export function compile(source, options = {}) {
   if (tree.problems.length) return { ok: false, diagnostics: tree.problems, program: null };
   const { diagnostics, mode, players } = check(tree, source, options.mode);
   if (diagnostics.some((d) => d.severity === 'error')) return { ok: false, diagnostics, program: null };
-  const js = generate(tree, players);
+  const land = landCode(tree);
+  if (land.problems.length) {
+    const unique = land.problems.filter((p, i) => land.problems.findIndex((q) => q.at === p.at) === i);
+    return { ok: false, diagnostics: unique.map(({ at, what }) => ({ severity: 'error', code: 'K306', line: at.line ?? at.v?.line ?? 1, col: at.col ?? at.v?.col ?? 1, len: at.len ?? at.v?.len ?? 1, message: `this function shapes land, but ${what}`, help: 'use only its x and z, consts, noise and other maths, so that the graphics card can work it out too' })), program: null };
+  }
+  const js = generate(tree, players, land);
   const about = {
     name: tree.name,
     mode,
@@ -57,9 +63,9 @@ function filesIn(tree) {
   const look = (e) => {
     if (!e || typeof e !== 'object') return;
     if (Array.isArray(e)) return void e.forEach(look);
-    if (e.kind === 'call' && (e.name === 'model' || e.name === 'file') && e.args[0]?.kind === 'string') found.add(e.args[0].value);
-    for (const key of ['fields', 'value', 'args', 'a', 'b', 'cond', 'layers', 'body', 'then', 'other', 'call', 'index']) look(e[key]);
+    if (e.kind === 'call' && (e.name === 'model' || e.name === 'file' || e.name === 'survey') && e.args[0]?.kind === 'string') found.add(e.args[0].value);
+    for (const key of ['fields', 'value', 'args', 'a', 'b', 'cond', 'layers', 'body', 'then', 'other', 'call', 'index', 'target']) look(e[key]);
   };
-  for (const part of [tree.entities, tree.sounds, tree.view, tree.fns]) look(part);
+  for (const part of [tree.fns.map((f) => f.body), tree.entities, tree.sounds, tree.view, tree.fns]) look(part);
   return [...found];
 }

@@ -1,6 +1,8 @@
 // Finding a way around things. The ground near the traveller is cut into squares, squares
 // blocked by fixed bodies are marked, and a flood from the destination shows the way.
 
+import { isLand } from './shapes.js';
+
 const CELL = 0.5;
 const MOST = 140; // squares on a side
 const DIAGONAL = 1.41421356237;
@@ -14,7 +16,7 @@ export function createPaths() {
   function stampOf(world) {
     let s = '';
     for (const o of world.bodies) {
-      if (o.$fixed && o.$active && !o.$ghost && o.$shape.kind !== 'ground' && o.$shape.kind !== 'terrain') s += `${o.b}:${o.$position};`;
+      if (o.$fixed && o.$active && !o.$ghost && !isLand(o.$shape)) s += `${o.b}:${o.$position};`;
     }
     return s;
   }
@@ -27,7 +29,7 @@ export function createPaths() {
     hit = false;
     const { physics, bodies } = world;
     const [cx, cz] = [x * CELL, z * CELL];
-    const solid = (b) => b >= 0 && bodies[b].$fixed && bodies[b].$shape.kind !== 'ground' && bodies[b].$shape.kind !== 'terrain';
+    const solid = (b) => b >= 0 && bodies[b].$fixed && !isLand(bodies[b].$shape);
     for (const high of [0.35, 1.1]) {
       for (const [dx, dz] of [[1, 0], [0, 1], [0.7071, 0.7071], [0.7071, -0.7071]]) {
         for (const sign of [1, -1]) {

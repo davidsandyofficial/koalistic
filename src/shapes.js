@@ -37,12 +37,20 @@ export const terrain = (height, across, cell) => {
   }
   return { kind: 'terrain', across, n, step, heights, low, high };
 };
+/**
+ * Endless land from a height function, with gullies up to `depth` deep. A route gives the
+ * middle of a road at each z, as how far across and how high, and the land shapes itself to it.
+ */
+export const landscape = (height, depth = 0, route = null, width = 7) => ({ kind: 'landscape', height, depth: Math.max(0, depth), route, width: route ? width : 0, tiles: new Map(), names: [height.name, route?.name ?? ''] });
 export const model = (file, tall) => ({ kind: 'model', file, tall: size(tall) });
+
+/** Land has no far side, and holds up whatever is on it. */
+export const isLand = (s) => s.kind === 'ground' || s.kind === 'terrain' || s.kind === 'landscape';
 
 /** A short name that two identical shapes share, used to draw each mesh only once. */
 export function shapeKey(s) {
   if (s.kind === 'compound') return `compound(${s.parts.map((p) => `${shapeKey(p.shape)}@${p.at}`).join()})`;
-  if (s.kind === 'terrain') return (s.key ??= `terrain${(terrains += 1)}`);
+  if (s.kind === 'terrain' || s.kind === 'landscape') return (s.key ??= `terrain${(terrains += 1)}`);
   return Object.values(s).filter((v) => typeof v !== 'object').join();
 }
 let terrains = 0;
@@ -154,7 +162,7 @@ export function solid(shape, models) {
 }
 
 function solidOf(shape, models) {
-  if (shape.kind === 'ground' || shape.kind === 'terrain') {
+  if (isLand(shape)) {
     return { endless: true, parts: [{ type: shape.kind, land: shape, at: [0, 0, 0] }], volume: Infinity, spread: spread(1, 1, 1), centre: [0, 0, 0], radius: Infinity, face: 1, drag: 0, fluid: [] };
   }
   if (shape.kind === 'sphere') {
@@ -200,7 +208,7 @@ function flat(points, faces, drag) {
 function join(shape, models) {
   return fuse(shape.parts.map((p) => {
     const s = solidOf(p.shape, models);
-    if (s.endless) throw new Error('ground and terrain can\'t be part of a compound');
+    if (s.endless) throw new Error('land can\'t be part of a compound');
     // A part is placed by its centre of mass, as a body is; for a cone that isn't its middle.
     const c = p.shape.kind === 'cone' ? [0, 0, 0] : s.centre;
     return { ...s, centre: [c[0] + p.at[0], c[1] + p.at[1], c[2] + p.at[2]] };

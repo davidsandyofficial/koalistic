@@ -18,6 +18,7 @@ export const NEW_FUNCTIONS = [
   fn('any', 'acos', ['x: num'], 'num', 'the angle whose cosine is x'),
   fn('any', 'ease', ['x: num'], 'num', 'turns 0 to 1 into a smooth start and stop'),
   fn('any', 'noise', ['x: num', 'y?: num', 'z?: num'], 'num', 'smooth random hills from about -1 to 1, the same every time'),
+  fn('any', 'survey', ['file: text', 'x: m', 'z: m'], 'm', 'height of real land from a .land file, with its middle at 0, 0. Make the file with koalistic survey'),
   fn('any', 'rgb', ['r: num', 'g: num', 'b: num'], 'color', 'a colour from three numbers from 0 to 1'),
   // --- rotations. Forward is -z, right is +x, up is +y.
   fn('any', 'turn', ['axis: vec3 num', 'angle: angle'], 'rot', 'a rotation about any axis'),
@@ -38,6 +39,7 @@ export const NEW_FUNCTIONS = [
   fn('ask', 'sees', ['from: vec3 m', 'b: body', 'skip?: body'], 'bool', 'can this point see the body with nothing in the way?'),
   fn('ask', 'way', ['from: vec3 m', 'to: vec3 m', 'clearance?: m'], 'vec3 num', 'the direction to walk to get there around fixed bodies; zero when there is no way'),
   fn('ask', 'water_height', ['at: vec3 m'], 'm', 'height of the water surface there, waves included'),
+  fn('ask', 'land_height', ['x: m', 'z: m'], 'm', 'height of the land there, erosion and road included'),
   fn('ask', 'every', ['gap: s'], 'bool', 'true on one tick in each gap: if every(2 s) { ... }'),
   // --- acting on the world
   fn('act', 'push', ['b: body', 'force: vec3 N', 'at?: vec3 m'], 'nothing', 'pushes for this tick; call it every tick to keep pushing. At a point, it also turns the body'),
@@ -61,6 +63,7 @@ export const NEW_FUNCTIONS = [
   fn('shape', 'cone', ['radius: m', 'height: m'], 'shape', 'an upright cone'),
   fn('shape', 'ground', [], 'shape', 'endless flat ground'),
   fn('shape', 'terrain', ['height: fn', 'across: m', 'cell: m'], 'shape', 'land from a function fn hills(x: m, z: m) -> m'),
+  fn('shape', 'landscape', ['height: fn', 'erosion?: m', 'route?: route', 'width?: m'], 'shape', 'endless land with real-looking mountains. The function gives the big shapes; erosion is how deep the gullies cut. A route, fn road(z: m) -> vec2 m, gives how far across and how high a road runs at each z'),
   fn('shape', 'compound', ['shape: shape', 'offset: vec3 m', '...pairs'], 'shape', 'several shapes stuck together, each with an offset'),
   fn('shape', 'model', ['file: text', 'tall: m'], 'shape', 'a .glb 3D model, scaled to this height'),
   // --- joints
@@ -133,6 +136,9 @@ export const BODY_FIELDS = {
   ghost: { type: 'bool', help: 'true to notice touches without blocking anything' },
   active: { type: 'bool', help: 'false takes it out of the world; true puts it back' },
   visible: { type: 'bool', help: 'false hides it but keeps it solid' },
+  steep: { type: 'material', once: true, help: 'for land: what shows where it is steep, such as rock' },
+  high: { type: 'material', once: true, help: 'for land: what lies above the snow line, such as snow' },
+  snowline: { type: 'm', once: true, help: 'for land: the height where `high` begins' },
   color: { type: 'color', help: 'paints it, instead of the material\'s own colour' },
 };
 
@@ -155,7 +161,7 @@ export const WORLD_FIELDS = {
   quiet: { type: 'bool', help: 'true turns off the automatic sounds of things that touch' },
 };
 
-const special = new Set(['nothing', 'bool', 'color', 'rot', 'shape', 'material', 'sound', 'joint', 'text', 'words', 'fn', 'angle', 'body', 'body|group', 'body|world', 'body|point']);
+const special = new Set(['nothing', 'bool', 'color', 'rot', 'shape', 'material', 'sound', 'joint', 'text', 'words', 'fn', 'route', 'spread', 'angle', 'body', 'body|group', 'body|world', 'body|point']);
 
 /** Turns a type written as text into the checker's form. */
 export function readType(text) {

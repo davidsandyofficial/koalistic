@@ -144,7 +144,7 @@ export const ERRORS = [
   ['K001', 'syntax, or a unit that doesn\'t exist'], ['K101', 'an unknown name'], ['K102', 'a name used twice'], ['K103', 'a reserved name'],
   ['K104', 'an index past the end'], ['K201', 'units that don\'t match'], ['K202', 'the wrong kind of value'], ['K203', 'an angle without a unit'],
   ['K301', 'changing something that can\'t change here'], ['K302', 'a function that ends up calling itself'], ['K303', 'something used in a block where it isn\'t allowed'],
-  ['K305', 'an input that doesn\'t say whose it is'], ['K401', 'ship mode without a rule or playtest'],
+  ['K305', 'an input that doesn\'t say whose it is'], ['K306', 'land shaped by something the graphics card can\'t work out'], ['K401', 'ship mode without a rule or playtest'],
 ];
 
 const TOPICS = {

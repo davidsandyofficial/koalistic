@@ -10,11 +10,11 @@ import { BODY_FIELDS } from './reference.js';
 
 const DEFAULTS = {
   shape: 'null', material: '"plastic"', position: '[0, 0, 0]', velocity: '[0, 0, 0]', facing: '[0, 0, 0, 1]', spin: '[0, 0, 0]',
-  mass: 'null', fixed: 'false', upright: 'false', ghost: 'false', active: 'true', visible: 'true', color: 'null',
+  steep: 'null', high: 'null', snowline: '1e9', mass: 'null', fixed: 'false', upright: 'false', ghost: 'false', active: 'true', visible: 'true', color: 'null',
 };
 const WATCHED = ['position', 'velocity', 'facing', 'spin', 'active', 'fixed'];
 
-export function generate(program, players = 1) {
+export function generate(program, players = 1, land = null) {
   const rate = program.rate?.value ?? 60;
   const dt = `(1/${rate})`;
   const own = (name) => `["$${name}"]`;
@@ -90,6 +90,7 @@ export function generate(program, players = 1) {
     const home = e.ref.in;
     if (home === 'fn') return `f$${e.name}(${all})`;
     if (home === 'draw') return `D.${e.name}(${all})`;
+    if (home === 'shape' && e.name === 'landscape') return `Object.assign(G.landscape(${all}), { source: LAND })`;
     if (home === 'any') return `M.${e.name === 'turn' ? 'about' : e.name}(${all})`;
     if (home === 'shape' || home === 'joint') return `G.${home === 'joint' ? 'joints.' : ''}${e.name}(${all})`;
     if (home === 'view') return `V.${e.name}(${all})`;
@@ -190,6 +191,8 @@ export function generate(program, players = 1) {
 let S, I, P, R, D, V, H, ME = 0;
 const C = Object.create(null);
 ${program.consts.map((c) => `C${own(c.v.value)} = ${c.low ? `T[${text(c.v.value)}] ?? ` : ''}${expr(c.value)};`).join('\n')}
+${land?.code ? `const LAND = { surveys: ${text(land.surveys)}, text: [${land.consts.map((c) => `M.constant(${text(c)}, C${own(c)})`).join(', ')}].join("\\n") + ${text(`
+${land.code}`)} };` : ''}
 ${program.fns.map((f) => `function f$${f.v.value}(${f.params.map((x) => local(x.v.value)).join(', ')}) ${block(f.body)}`).join('\n')}
 return {
   rate: ${rate},

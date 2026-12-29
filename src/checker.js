@@ -35,6 +35,11 @@ const isZero = (e) => (e.kind === 'number' && e.value === 0 && !e.unit) || (e.ki
 const isColor = (text) => /^#[0-9a-fA-F]{6}$/.test(text);
 const returns = (list) => list.some((s) => (s.kind === 'return' && s.value) || (s.kind === 'if' && s.other && returns(s.then) && returns(s.other)));
 
+// What a function given by name has to look like.
+const NAMED = {
+  fn: { params: 2, gives: 'num', dim: M_DIM, says: 'a height', like: 'fn hills(x: m, z: m) -> m { return 2 m * noise(x / 20 m, z / 20 m) }' },
+  route: { params: 1, gives: 'vec2', dim: M_DIM, says: 'how far across and how high the road is', like: 'fn road(z: m) -> vec2 m { return vec2(40 m * sin(z / 300 m), 0 m) }' },
+};
 const VALUES = { dt: num(S_DIM), time: num(S_DIM), PI: num() };
 export const FUNCTIONS = [
   'abs', 'min', 'max', 'clamp', 'sign', 'floor', 'ceil', 'round', 'sqrt', 'sin', 'cos', 'tan', 'atan2',
@@ -93,6 +98,8 @@ export function check(program, source, forcedMode) {
   const joints = new Map();
   const reads = new Map(); // which functions look at entities
   const early = []; // calls made while the game is still being set up
+  let landAbove = false; // has a body with land been declared yet?
+  const asksLand = new Set();
   let players = 1;
 
   const report = (severity, code, message, help, at, edit) => {
@@ -215,6 +222,7 @@ export function check(program, source, forcedMode) {
     }
     if (e.body && !seen.has('shape')) error('K202', `${e.v.value} needs a shape`, 'for example: shape = box(1 m, 1 m, 1 m)', e.v);
     entities.set(e.v.value, { size: e.size, fields, single: e.single, body: e.body });
+    landAbove ||= e.fields.some((f) => f.v.value === 'shape' && ['landscape', 'terrain', 'ground'].includes(f.value.name));
   }
   for (const c of program.cloths) {
     for (const f of c.fields) known(f, CLOTH_FIELDS, context('body'), 'a cloth');
@@ -297,7 +305,8 @@ export function check(program, source, forcedMode) {
     }
   }
   recursion();
-  for (const { name, at } of early) {
+  for (const { name, at, landAbove: ready } of early) {
+    if (ready === false && looksAtEntities(name, new Set(), asksLand)) error('K303', `${name} asks about the land, and there is none yet`, 'put the body with the land above this one', at);
     if (looksAtEntities(name, new Set())) error('K303', `${name} looks at entities, which don't exist yet while the game is being set up`, 'give it plain values instead', at);
   }
   if (mode === 'ship' && !program.rules.length && !program.playtests.length) {
@@ -317,10 +326,10 @@ export function check(program, source, forcedMode) {
     if (program.entities.some((e) => e.v.value === t.v.value) || joints.has(t.v.value)) return { k: joints.has(t.v.value) ? 'joint' : 'entity', name: t.v.value };
     return unknown(t.v, t.v.value, ['num', 'bool', 'color', 'rot', 'vec2', 'vec3', ...enums.keys(), ...program.entities.map((e) => e.v.value)], 'a type');
   }
-  function looksAtEntities(name, seen) {
-    if (reads.has(name)) return true;
+  function looksAtEntities(name, seen, among = reads) {
+    if (among.has(name)) return true;
     seen.add(name);
-    return [...calls.get(name) ?? []].some((n) => !seen.has(n) && looksAtEntities(n, seen));
+    return [...calls.get(name) ?? []].some((n) => !seen.has(n) && looksAtEntities(n, seen, among));
   }
   /** Checks a field whose name and type are built in. */
   function known(f, table, ctx, what) {
@@ -403,10 +412,11 @@ export function check(program, source, forcedMode) {
       return e.kind === 'string' || void error('K202', `${what} needs text in quotes`, null, e);
     }
     if (want.k === 'words') return expectType(infer(e, ctx), e, STRING, what);
-    if (want.k === 'fn') {
+    if (NAMED[want.k]) {
       const f = e.kind === 'name' && fns.get(e.name);
-      const fits = f && f.result && f.params.length === 2 && f.params.every((x) => x.type.k === 'num' && x.type.dim && sameDim(x.type.dim, M_DIM)) && f.result.k === 'num' && f.result.dim && sameDim(f.result.dim, M_DIM);
-      if (!fits) return void error('K202', `${what} needs the name of a function that gives a height`, 'for example: fn hills(x: m, z: m) -> m { return 2 m * noise(x / 20 m, z / 20 m) }', e);
+      const { params, gives, dim, says, like } = NAMED[want.k];
+      const fits = f && f.result && f.params.length === params && f.params.every((x) => x.type.k === 'num' && x.type.dim && sameDim(x.type.dim, M_DIM)) && f.result.k === gives && f.result.dim && sameDim(f.result.dim, dim);
+      if (!fits) return void error('K202', `${what} needs the name of a function that gives ${says}`, `for example: ${like}`, e);
       early.push({ name: e.name, at: e });
       e.type = want;
       e.ref = { in: 'fnref' };
@@ -758,7 +768,7 @@ export function check(program, source, forcedMode) {
     if (fns.has(name)) {
       const f = fns.get(name);
       if (!ctx.fns && !(ctx.early && f.result)) return args.forEach((x) => infer(x, ctx)), notHere(e, `the function ${name}`, ctx);
-      if (!ctx.fns) early.push({ name, at: e });
+      if (!ctx.fns) early.push({ name, at: e, landAbove });
       if (!f.result && !ctx.act) return args.forEach((x) => infer(x, ctx)), notHere(e, `${name} changes the game, so it`, ctx, 'call it from tick, or give it -> and a type if it only works something out');
       if (ctx.fn) calls.get(ctx.fn.v.value).add(name);
       e.ref = { in: 'fn' };
@@ -768,6 +778,11 @@ export function check(program, source, forcedMode) {
     const uses = usesOf(name);
     if (uses.length && !(ctx.draw && Object.hasOwn(DRAWING, name))) {
       const use = USES.find((u) => uses.includes(u) && (u === 'any' || ctx[u]));
+      if (name === 'land_height' && ctx.fn) asksLand.add(ctx.fn.v.value);
+      if (name === 'land_height' && ctx.early) {
+        if (!landAbove) error('K303', 'there is no land yet to ask about', 'put the body with the land above this one', e);
+        return newCall(e, CALLS.get('ask:land_height'), ctx);
+      }
       if (use) return newCall(e, CALLS.get(`${use}:${name}`), ctx);
       if (!Object.hasOwn(DRAWING, name)) return args.forEach((x) => infer(x, ctx)), notHere(e, name, ctx, `${name} belongs in ${uses.map((u) => HOME[u]).join(' or ')}`);
     }

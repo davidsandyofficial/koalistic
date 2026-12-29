@@ -3,7 +3,7 @@
 
 import { rotate } from './maths.js';
 import { SLOTS } from './physics.js';
-import { cylinder } from './shapes.js';
+import { cylinder, isLand } from './shapes.js';
 
 const HUB = 0.62; // share of a wheel that is rim
 
@@ -97,7 +97,7 @@ export function cameraOf(scene, orbit = { turn: 0.6, tilt: 0.35 }) {
 
 /** A game with no view still gets a sensible camera, so there is something to see from the first line. */
 function lookAround(scene) {
-  const things = scene.bodies.filter((b) => b.shape.kind !== 'ground' && b.shape.kind !== 'terrain').slice(0, 400);
+  const things = scene.bodies.filter((b) => !isLand(b.shape)).slice(0, 400);
   if (!things.length) return { kind: 'orbit', centre: [0, 1, 0], distance: 12 };
   const middle = [0, 1, 2].map((k) => things.reduce((s, b) => s + b.position[k], 0) / things.length);
   const far = Math.max(1, ...things.map((b) => Math.hypot(...b.position.map((v, k) => v - middle[k]))));
