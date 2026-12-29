@@ -13,7 +13,7 @@ import { isLand, shapeKey } from './shapes.js';
 const { min, max, sqrt } = Math;
 const USED = 0.1; // share of a hit's energy that ends up in cracks; most becomes heat and noise
 const FIBRES = 8; // how much harder wood is to break across the grain than along it
-const TOUCH = 0.02; // m, fixed things this close hold each other
+const TOUCH = 0.03; // m, fixed things this close hold each other
 const MOST = 200; // pieces in one thing
 const cube = (x) => {
   let y = x > 1 ? x / 2 : 1;
@@ -227,7 +227,7 @@ export function strike(S, i, { at, energy, size = 0.05 }, before) {
   const inside = new Uint8Array(g.count);
   for (const k of members) inside[k] = 1;
   let budget = energy * USED;
-  const reach = size + g.size * (0.8 + 0.7 * cube(1 + budget / g.usual)); // fast hits punch holes
+  const reach = size + g.size * (0.8 + 0.5 * cube(1 + budget / g.usual)); // fast hits punch holes
   // Whatever is hit feels it, however big its pieces are.
   let first = members[0];
   const gap = (k) => {

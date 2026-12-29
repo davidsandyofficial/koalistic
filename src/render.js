@@ -3,7 +3,7 @@
 // Each frame: shadow maps, a first pass for depth and direction, gaps between things, light,
 // glass and water, then smoothing over time, bloom, focus and film.
 
-import { makeMesh, longest } from './mesh.js';
+import { layOf, makeMesh } from './mesh.js';
 import { originOf } from './scene.js';
 import { PROGRAMS } from './shaders.js';
 import { shapeKey } from './shapes.js';
@@ -371,7 +371,7 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
     const key = `${shapeKey(shape)}/${round ?? 0}`;
     let m = meshes.get(key);
     if (!m) {
-      if (meshes.size > 600) {
+      if (meshes.size > 1500) {
         for (const old of meshes.values()) for (const p of old.parts) [gl.deleteVertexArray(p.vao), gl.deleteBuffer(p.vertices), gl.deleteBuffer(p.ib)];
         meshes.clear();
       }
@@ -442,11 +442,12 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
       const k = g.mesh.k ?? 1;
       const m = rows(shape.kind === 'ground' ? place : originOf(item), item.facing, k);
       now.set(id, m);
+      const [axis, start] = layOf(shape, l.m.pattern, index);
       const paint = item.color ? [...linear(item.color), 1] : [0, 0, 0, 0];
-      g.list.push([...m, ...(shape.kind === 'ground' ? m : was.get(id) ?? m), ...paint, kind === 0 ? longest(shape) : 0, (index * 0.618) % 1, item.stretch ?? 1, item.spokes ?? 0]);
+      g.list.push([...m, ...(shape.kind === 'ground' ? m : was.get(id) ?? m), ...paint, kind === 0 ? axis : 0, start, item.stretch ?? 1, item.spokes ?? 0]);
     };
     const poses = new Map(scene.poses.map((p) => [p.body, p]));
-    scene.bodies.forEach((b) => add(poses.has(b.id) ? { ...b, pose: poses.get(b.id) } : b, `b${b.id}`, b.id));
+    scene.bodies.forEach((b) => add(poses.has(b.id) ? { ...b, pose: poses.get(b.id) } : b, `b${b.id}`, b.from ?? b.id));
     scene.pieces.forEach((p, i) => add(p, `p${i}`, 100 + i));
     was = now;
     groups = [...byKey.values()];

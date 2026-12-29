@@ -264,6 +264,7 @@ export function cut(shape, count, material, seed = 1, models) {
     const tiny = 1e-6 * max(size[0], size[1], size[2]);
     const n = max(1, round((count * lump.volume) / total));
     const first = pieces.length;
+    const long = size[0] >= size[1] && size[0] >= size[2] ? 0 : size[1] >= size[2] ? 1 : 2;
     let found;
     if (style === 'brick' && lump.box) {
       const laid = courses(box, n);
@@ -282,7 +283,6 @@ export function cut(shape, count, material, seed = 1, models) {
       }) }));
     } else {
       // Wood cracks along its grain, which runs the long way: cut a squashed copy, then stretch it back.
-      const long = size[0] >= size[1] && size[0] >= size[2] ? 0 : size[1] >= size[2] ? 1 : 2;
       const k = style === 'wood' ? 0.22 : 1;
       const squash = (p, s) => p.map((v, a) => (a === long ? v * s : v));
       const faces = lump.faces.map((f) => ({ points: f.map((i) => squash(lump.points[i], k)), to: -1 }));
@@ -292,7 +292,7 @@ export function cut(shape, count, material, seed = 1, models) {
     const at = []; // where each cell ended up in the list, since slivers are left out
     for (const cell of found) {
       const neat = tidy(cell.faces, tiny * 4);
-      const s = neat.faces.length < 4 ? null : { kind: 'shard', points: neat.points, faces: neat.faces.map((f) => f.ids), skin: neat.faces.map((f) => (f.to < 0 ? 1 : 0)), curve: lump.curve, box: cell.box ?? null, key: `shard${(made += 1)}` };
+      const s = neat.faces.length < 4 ? null : { kind: 'shard', points: neat.points, faces: neat.faces.map((f) => f.ids), curves: neat.faces.map((f) => (f.to < 0 ? lump.curve : null)), beside: null, grain: long, box: cell.box ?? null, key: `shard${(made += 1)}` };
       const body = s && solid(s);
       if (!body || !(body.volume > (1e-5 * lump.volume) / n)) {
         at.push(-1);
@@ -304,6 +304,8 @@ export function cut(shape, count, material, seed = 1, models) {
     }
     found.forEach((cell, i) => {
       if (at[i] < 0) return;
+      const met = cell.box ? cell.faces.map((f) => f.beside.map((q) => at[q[0]])) : cell.neat.faces.map((f) => (f.to < 0 ? [] : [at[f.to]]));
+      pieces[at[i]].shape.beside = met;
       const seen = new Map();
       const add = (j, area, points) => {
         if (at[j] === undefined || at[j] < 0 || at[j] <= at[i]) return;
@@ -332,4 +334,24 @@ export function cut(shape, count, material, seed = 1, models) {
   });
   const middle = shape.kind === 'compound' || shape.kind === 'model' ? whole.centre : [0, 0, 0];
   return { pieces, links, middle, style };
+}
+
+/**
+ * One shape to draw for several pieces that still hold together, without the faces between
+ * them. `held` is where each piece comes in its thing, the way `beside` counts them.
+ */
+export function gather(shapes, held) {
+  if (shapes.length === 1) return shapes[0];
+  const here = new Set(held);
+  const out = { kind: 'shard', points: [], faces: [], curves: [], beside: null, grain: shapes[0].grain, box: null, key: shapes.map((s) => s.key).join('+') };
+  for (const s of shapes) {
+    const from = out.points.length;
+    out.points.push(...s.points);
+    s.faces.forEach((f, i) => {
+      if (s.beside[i].length && s.beside[i].every((k) => here.has(k))) return;
+      out.faces.push(f.map((k) => k + from));
+      out.curves.push(s.curves[i]);
+    });
+  }
+  return out;
 }

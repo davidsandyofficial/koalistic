@@ -153,6 +153,38 @@ function joined(shape, models) {
   return meshOf(data, index);
 }
 
+/** A broken piece: flat where it broke, and as smooth as it was where it didn't. */
+function shardMesh({ points: P, faces, curves }) {
+  const points = [];
+  const index = [];
+  faces.forEach((f, i) => {
+    let n = [0, 0, 0];
+    const a = P[f[0]];
+    for (let k = 1; k + 1 < f.length; k++) {
+      const [b, c] = [P[f[k]], P[f[k + 1]]];
+      const [u, v] = [b.map((x, r) => x - a[r]), c.map((x, r) => x - a[r])];
+      n = [n[0] + u[1] * v[2] - u[2] * v[1], n[1] + u[2] * v[0] - u[0] * v[2], n[2] + u[0] * v[1] - u[1] * v[0]];
+    }
+    const l = Math.hypot(...n) || 1;
+    n = n.map((x) => x / l);
+    const curve = curves[i];
+    const smooth = curve && !(curve.kind === 'tube' && Math.abs(n[1]) > 0.9);
+    const base = points.length / 8;
+    for (const k of f) {
+      let m = n;
+      if (smooth) {
+        const d = P[k].map((x, r) => x - curve.at[r]);
+        m = curve.kind === 'round' ? [d[0], d[1] - Math.max(-curve.half, Math.min(curve.half, d[1])), d[2]] : [d[0], curve.lean * Math.hypot(d[0], d[2]), d[2]];
+        const s = Math.hypot(...m);
+        m = s > 1e-9 ? m.map((x) => x / s) : n;
+      }
+      points.push(...P[k], ...m, 0, 0);
+    }
+    for (let k = 1; k + 1 < f.length; k++) index.push(base, base + k, base + k + 1);
+  });
+  return meshOf(points, index);
+}
+
 /** Builds the triangles for a shape, centred the way the language places it. */
 export function makeMesh(shape, { models, round } = {}) {
   switch (shape.kind) {
@@ -163,6 +195,7 @@ export function makeMesh(shape, { models, round } = {}) {
     case 'cone': return coneMesh(shape.r, shape.h);
     case 'terrain': return terrainMesh(shape);
     case 'ground': return groundMesh();
+    case 'shard': return shardMesh(shape);
     case 'compound': return joined(shape, models);
     default: return null; // models bring their own triangles
   }
@@ -170,6 +203,16 @@ export function makeMesh(shape, { models, round } = {}) {
 
 /** Which way the grain of wood runs: along the longest side. */
 export function longest(shape) {
+  if (shape.kind === 'shard') return shape.grain;
   if (shape.kind === 'box') return shape.w >= shape.h && shape.w >= shape.d ? 0 : shape.h >= shape.d ? 1 : 2;
   return shape.kind === 'cylinder' || shape.kind === 'capsule' || shape.kind === 'cone' ? 1 : 0;
+}
+
+/**
+ * How to lay a pattern on a thing: which way it runs, and where it starts, so that two things
+ * side by side don't look the same. Bricks and tiles stay level and keep to whole rows.
+ */
+export function layOf(shape, pattern, id) {
+  if (pattern === 'brick' || pattern === 'tile') return [0, (id % 2) * 0.5];
+  return [longest(shape), (id * 0.618) % 1];
 }

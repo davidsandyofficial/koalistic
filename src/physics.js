@@ -26,6 +26,7 @@ const JOINT_HERTZ = 60;
 const JOINT_DAMPING = 2;
 const FASTEST_PUSH = 3; // m/s, how fast overlapping things are moved apart
 const BOUNCE_FROM = 0.25; // m/s, gentler touches don't bounce
+const CRUMBLED = 0.97;
 const BREAK_FROM = 0.5; // m/s, gentler touches break nothing
 const SLEEP_AFTER = 0.5; // s
 const SLEEP_BELOW = 0.04; // m/s
@@ -123,11 +124,13 @@ export function createPhysics(defs, links = [], models = new Map()) {
 
   // World-space copies of each part.
   const parts = [];
+  // A piece on its own is a little smaller than the hole it left, as crumbs and mortar are gone.
+  const sizeOf = (d) => (d.shape.kind === 'shard' ? CRUMBLED : 1);
   const firstPart = new Int32Array(N + 1);
   bodies.forEach((b, i) => {
     firstPart[i] = parts.length;
     for (const p of b.solid.parts) {
-      const part = { body: i, type: p.type, at: p.at, src: p, c: [0, 0, 0], r: p.r ?? 0, half: p.half ?? 0, p: [0, 0, 0], u: [0, 0, 0], land: p.land, m: null, hull: null, even: p.even ? new Float64Array(10) : null, turns: p.turns ?? 0, radius: p.radius ?? 0, id: parts.length, box: new Float64Array(6) };
+      const part = { body: i, type: p.type, at: p.at, src: p, c: [0, 0, 0], r: p.r ?? 0, half: p.half ?? 0, p: [0, 0, 0], u: [0, 0, 0], land: p.land, m: null, hull: null, even: p.even ? new Float64Array(10) : null, turns: p.turns ?? 0, radius: p.radius ?? 0, scale: sizeOf(defs[i]), id: parts.length, box: new Float64Array(6) };
       if (p.type === HULL) {
         part.hull = { points: new Float64Array(p.hull.points.length), normals: new Float64Array(p.hull.normals.length), offsets: new Float64Array(p.hull.offsets.length), directions: new Float64Array(p.hull.directions.length), faces: p.hull.faces, edges: p.hull.edges };
       }
@@ -172,7 +175,7 @@ export function createPhysics(defs, links = [], models = new Map()) {
     }
     for (const i of changed) {
       for (const k of carried[i] ?? []) {
-        for (const p of own[k]) [p.body, p.at] = [k, p.src.at];
+        for (const p of own[k]) [p.body, p.at, p.scale] = [k, p.src.at, CRUMBLED];
         [partsOf[k], placed[k]] = [own[k], null];
       }
       [bodies[i], partsOf[i], carried[i], placed[i]] = [alone[i], own[i], null, null];
@@ -186,7 +189,7 @@ export function createPhysics(defs, links = [], models = new Map()) {
       partsOf[i] = held.flatMap((k) => own[k]);
       for (const k of held) {
         const c = alone[k].solid.centre;
-        for (const p of own[k]) [p.body, p.at] = [i, [p.src.at[0] + c[0] - centre[0], p.src.at[1] + c[1] - centre[1], p.src.at[2] + c[2] - centre[2]]];
+        for (const p of own[k]) [p.body, p.scale, p.at] = [i, 1, [p.src.at[0] + c[0] - centre[0], p.src.at[1] + c[1] - centre[1], p.src.at[2] + c[2] - centre[2]]];
       }
       carried[i] = held;
     }
@@ -212,24 +215,25 @@ export function createPhysics(defs, links = [], models = new Map()) {
       } else if (part.type === HULL) {
         if (part.even) {
           const e = part.src.even;
-          for (let a = 0; a < 3; a++) for (let k = 0; k < 3; k++) part.even[k * 3 + a] = rm[m + a * 3 + k] * (e[3] > 0 ? 1 : e[k]);
+          for (let a = 0; a < 3; a++) for (let k = 0; k < 3; k++) part.even[k * 3 + a] = rm[m + a * 3 + k] * (e[3] > 0 ? 1 : e[k] * part.scale);
           part.even[9] = e[3];
           if (e[3] > 0) part.even[0] = e[1];
         }
         const from = part.src.hull;
         const to = part.hull;
+        const { scale } = part;
         b[0] = b[1] = b[2] = Infinity;
         b[3] = b[4] = b[5] = -Infinity;
         for (let j = 0; j < from.points.length; j += 3) {
           for (let a = 0; a < 3; a++) {
-            const v = part.c[a] + rm[m + a * 3] * from.points[j] + rm[m + a * 3 + 1] * from.points[j + 1] + rm[m + a * 3 + 2] * from.points[j + 2];
+            const v = part.c[a] + scale * (rm[m + a * 3] * from.points[j] + rm[m + a * 3 + 1] * from.points[j + 1] + rm[m + a * 3 + 2] * from.points[j + 2]);
             to.points[j + a] = v;
             if (v < b[a]) b[a] = v;
             if (v > b[a + 3]) b[a + 3] = v;
           }
         }
         for (let j = 0; j < from.normals.length; j += 3) {
-          let away = from.offsets[j / 3];
+          let away = scale * from.offsets[j / 3];
           for (let a = 0; a < 3; a++) {
             const v = rm[m + a * 3] * from.normals[j] + rm[m + a * 3 + 1] * from.normals[j + 1] + rm[m + a * 3 + 2] * from.normals[j + 2];
             to.normals[j + a] = v;

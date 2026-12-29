@@ -3,7 +3,7 @@
 // Slow but honest: soft shadows, colour that bounces between things, glass and focus all come
 // from the same few rules. It is also the yardstick the real-time renderer is measured against.
 
-import { makeMesh, longest } from './mesh.js';
+import { layOf, makeMesh } from './mesh.js';
 import { originOf } from './scene.js';
 import { cloudBlock, mainLight, makeSky, puffAt, skyAt, warmth } from './sky.js';
 import { growPattern } from './textures.js';
@@ -52,7 +52,7 @@ export function createTracer(scene, materials, view, { width, height, texture = 
   };
   const rows = ([x, y, z, w]) => [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w), 2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w), 2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)];
   const tris = [];
-  const addMesh = (mesh, at, R, k, look, offset = 0) => {
+  const addMesh = (mesh, at, R, k, look, more = { offset: 0 }) => {
     const { data, index } = mesh;
     const place = (i) => {
       const [x, y, z] = [data[i * 8] * k, data[i * 8 + 1] * k, data[i * 8 + 2] * k];
@@ -67,14 +67,15 @@ export function createTracer(scene, materials, view, { width, height, texture = 
       const [p, q, r] = [place(a), place(b), place(c)];
       const box = [0, 1, 2].flatMap((n) => [min(p[n], q[n], r[n]) - 1e-5, max(p[n], q[n], r[n]) + 1e-5]);
       tris.push(0);
-      P.push({ kind: TRI, box, p, e: [q[0] - p[0], q[1] - p[1], q[2] - p[2]], f: [r[0] - p[0], r[1] - p[1], r[2] - p[2]], n: [face(a), face(b), face(c)], uv: [a, b, c].map((v) => [data[v * 8 + 6], data[v * 8 + 7]]), look, offset });
+      P.push({ kind: TRI, box, p, e: [q[0] - p[0], q[1] - p[1], q[2] - p[2]], f: [r[0] - p[0], r[1] - p[1], r[2] - p[2]], n: [face(a), face(b), face(c)], uv: [a, b, c].map((v) => [data[v * 8 + 6], data[v * 8 + 7]]), look, ...more });
     }
   };
   const addShape = (s, at, facing, look, index, stretch = 1) => {
     const R = rows(facing);
     const solid = (kind, half, size) => {
       const reach = [0, 1, 2].map((r) => abs(R[r * 3]) * half[0] + abs(R[r * 3 + 1]) * half[1] + abs(R[r * 3 + 2]) * half[2]);
-      P.push({ kind, at, R, size, look, axis: longest(s), offset: (index * 0.618) % 1, box: [0, 1, 2].flatMap((r) => [at[r] - reach[r], at[r] + reach[r]]) });
+      const [axis, offset] = layOf(s, looks[look].m.pattern, index);
+      P.push({ kind, at, R, size, look, axis, offset, box: [0, 1, 2].flatMap((r) => [at[r] - reach[r], at[r] + reach[r]]) });
     };
     if (s.kind === 'sphere') solid(BALL, [s.r, s.r, s.r], [s.r, 0, 0]);
     else if (s.kind === 'box') solid(BOX, [s.w / 2, s.h / 2, s.d / 2], [s.w / 2, s.h / 2, s.d / 2]);
@@ -83,6 +84,10 @@ export function createTracer(scene, materials, view, { width, height, texture = 
     else if (s.kind === 'cone') solid(CONE, [s.r, s.h, s.r], [s.r, s.h, 0]);
     else if (s.kind === 'ground') P.push({ kind: FLOOR, at, R, look, offset: 0, box: null });
     else if (s.kind === 'terrain') addMesh(makeMesh(s), at, R, 1, look);
+    else if (s.kind === 'shard') {
+      const [axis, offset] = layOf(s, looks[look].m.pattern, index);
+      addMesh(makeMesh(s), at, R, 1, look, { axis, offset, lie: { at, R } });
+    }
     else if (s.kind === 'compound') {
       for (const part of s.parts) {
         const o = part.at;
@@ -99,7 +104,7 @@ export function createTracer(scene, materials, view, { width, height, texture = 
     const m = { ...looks[look].m, rough: own.coat || own.rough, metal: own.metal > 0.5, clear: own.clear, pattern: 'smooth', soft: 0 };
     return looks.push({ ...looks[look], base: repaint ? looks[look].base : own.color, tint: own.color, m, glow: own.glow, image: own.pixels ?? null, pane: own.clear > 0.01 }) - 1;
   };
-  for (const b of scene.bodies) addShape(b.shape, originOf(b), b.facing, lookFor(b.material, b.color, b.shape.kind === 'terrain' || b.shape.kind === 'ground' ? { land: true } : {}), b.id);
+  for (const b of scene.bodies) addShape(b.shape, originOf(b), b.facing, lookFor(b.material, b.color, b.shape.kind === 'terrain' || b.shape.kind === 'ground' ? { land: true } : {}), b.from ?? b.id);
   scene.pieces.forEach((p, i) => addShape(p.shape, originOf(p), p.facing, lookFor(p.material, p.color), 100 + i, p.stretch));
   for (const c of scene.cloths) {
     const at = (i, j) => (min(c.ny - 1, max(0, j)) * c.nx + min(c.nx - 1, max(0, i))) * 3;
@@ -753,7 +758,13 @@ export function createTracer(scene, materials, view, { width, height, texture = 
       ln = unit([0, 1, 2].map((k) => p.n[0][k] * w + p.n[1][k] * hit.u + p.n[2][k] * hit.v));
       const g = unit(cross(p.e, p.f));
       S.flat = dot(g, ln) < 0 ? g.map((v) => -v) : g;
-      if (look.sheet) [lx, ly, lz] = [p.uv[0][0] * w + p.uv[1][0] * hit.u + p.uv[2][0] * hit.v, p.uv[0][1] * w + p.uv[1][1] * hit.u + p.uv[2][1] * hit.v, 0];
+      if (p.lie) {
+        // A broken piece wears its pattern as it did before it broke.
+        const { at, R } = p.lie;
+        const back = (x, y, z) => [R[0] * x + R[3] * y + R[6] * z, R[1] * x + R[4] * y + R[7] * z, R[2] * x + R[5] * y + R[8] * z];
+        [lx, ly, lz] = back(px - at[0], py - at[1], pz - at[2]);
+        ln = back(...ln);
+      } else if (look.sheet) [lx, ly, lz] = [p.uv[0][0] * w + p.uv[1][0] * hit.u + p.uv[2][0] * hit.v, p.uv[0][1] * w + p.uv[1][1] * hit.u + p.uv[2][1] * hit.v, 0];
     } else if (p.kind === FLOOR) {
       ln = [p.R[1], p.R[4], p.R[7]];
       S.flat = ln.slice();
@@ -762,7 +773,7 @@ export function createTracer(scene, materials, view, { width, height, texture = 
       ln = hit.ln.slice();
     }
     const { axis = 0, offset } = p;
-    const local = p.kind !== TRI && p.kind !== FLOOR;
+    const local = p.lie || (p.kind !== TRI && p.kind !== FLOOR);
     const swap = (v) => (local && axis === 2 ? [v[2], v[1], v[0]] : local && axis === 1 ? [v[1], v[0], v[2]] : v);
     const q = swap([lx, ly, lz]);
     const g = 1 / m.grain;
@@ -807,10 +818,10 @@ export function createTracer(scene, materials, view, { width, height, texture = 
     const back = swap(bump);
     const n = look.sheet ? ln : unit([ln[0] + back[0], ln[1] + back[1], ln[2] + back[2]]);
     if (local) {
-      const { R } = p;
+      const { R } = p.lie ?? p;
       const turn = (v) => [R[0] * v[0] + R[1] * v[1] + R[2] * v[2], R[3] * v[0] + R[4] * v[1] + R[5] * v[2], R[6] * v[0] + R[7] * v[1] + R[8] * v[2]];
       S.n = turn(n);
-      S.flat = turn(ln);
+      if (!p.lie) S.flat = turn(ln);
     } else S.n = n;
   }
 

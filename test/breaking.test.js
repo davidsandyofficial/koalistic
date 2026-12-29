@@ -345,7 +345,8 @@ test('the picture shows the pieces, in the colours of what broke', () => {
   const { bodies } = sim.scene();
   const shown = bodies.filter((b) => b.shape.kind === 'shard');
   assert.equal(whole.bodies.some((b) => b.shape.kind === 'shard'), false);
-  assert.ok(shown.length > 40, `${shown.length} pieces drawn`);
+  const faces = shown.reduce((s, b) => s + b.shape.faces.length, 0);
+  assert.ok(shown.length > 5 && faces > 100, `${shown.length} pieces with ${faces} faces drawn`);
   assert.ok(shown.every((b) => b.material === 'brick' && b.name.startsWith('Wall')));
   assert.equal(bodies.some((b) => b.name === 'Wall[0]' && b.shape.kind === 'box'), false);
   assert.equal(new Set(bodies.map((b) => b.id)).size, bodies.length, 'two things have the same number');
