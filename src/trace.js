@@ -93,7 +93,12 @@ export function createTracer(scene, materials, view, { width, height, texture = 
       for (const part of found?.parts ?? []) addMesh(part.mesh, at, R, s.tall / found.height, painted(part, look));
     }
   };
-  const painted = (part, look) => (looks[look].painted ? look : looks.push({ ...looks[look], base: part.look.color, m: { ...looks[look].m, rough: part.look.rough, metal: part.look.metal > 0.5, clear: 0, pattern: 'smooth', soft: 0 }, glow: part.look.glow, image: part.look.pixels ?? null }) - 1);
+  const painted = (part, look) => {
+    const { look: own } = part;
+    const repaint = looks[look].painted && own.tinted;
+    const m = { ...looks[look].m, rough: own.coat || own.rough, metal: own.metal > 0.5, clear: own.clear, pattern: 'smooth', soft: 0 };
+    return looks.push({ ...looks[look], base: repaint ? looks[look].base : own.color, tint: own.color, m, glow: own.glow, image: own.pixels ?? null, pane: own.clear > 0.01 }) - 1;
+  };
   for (const b of scene.bodies) addShape(b.shape, originOf(b), b.facing, lookFor(b.material, b.color, b.shape.kind === 'terrain' || b.shape.kind === 'ground' ? { land: true } : {}), b.id);
   scene.pieces.forEach((p, i) => addShape(p.shape, originOf(p), p.facing, lookFor(p.material, p.color), 100 + i, p.stretch));
   for (const c of scene.cloths) {
@@ -592,6 +597,7 @@ export function createTracer(scene, materials, view, { width, height, texture = 
     S.rough = max(0.02, min(1, S.rough * rough));
     S.metal = m.metal;
     S.clear = m.clear;
+    S.pane = look.pane === true;
     S.ior = m.ior;
     S.tint = look.tint;
     S.soft = m.soft;
@@ -750,6 +756,20 @@ export function createTracer(scene, materials, view, { width, height, texture = 
         out[2] += tb * S.glow[2];
       }
       const nv = max(1e-3, -dot(n, v));
+      if (S.pane && random() < S.clear) {
+        // A thin window: some light bounces off, and the rest goes straight on.
+        const F = 0.04 + 0.96 * (1 - nv) ** 5;
+        if (random() < min(1, F * 1.9)) {
+          v = unit([v[0] + 2 * nv * n[0], v[1] + 2 * nv * n[1], v[2] + 2 * nv * n[2]]);
+          [x, y, z] = [px + flat[0] * step, py + flat[1] * step, pz + flat[2] * step];
+        } else {
+          tr *= S.tint[0];
+          tg *= S.tint[1];
+          tb *= S.tint[2];
+          [x, y, z] = [px - flat[0] * step, py - flat[1] * step, pz - flat[2] * step];
+        }
+        continue;
+      }
       if (S.water || (S.clear > 0 && random() < S.clear)) {
         // Water and glass: part bounces off, the rest bends and goes through.
         const ior = S.water ? 1.333 : S.ior;

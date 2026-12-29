@@ -5,6 +5,7 @@ import { waveAt } from './water.js';
 import { MATERIALS, makeMaterial } from './materials.js';
 import { createCloths } from './cloth.js';
 import { createPaths } from './paths.js';
+import { add, join, pitch, rotate, yaw } from './maths.js';
 import { SLOTS, createPhysics, surroundings } from './physics.js';
 import * as solids from './shapes.js';
 
@@ -94,6 +95,18 @@ export function copyWorld(world, state, program) {
 const plus = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
 const size = (v) => Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
 
+/** Where a joint is and how it is turned. A wheel's axle points to the side, and it rolls towards -z. */
+export function jointPose({ physics, memory, bodies }, n) {
+  const link = physics.links[n];
+  const a = bodies[link.a];
+  if (link.kind !== 'wheel') return { at: add(a.$position, rotate(a.$facing, physics.anchor(n))), facing: a.$facing };
+  const down = Math.max(0, link.travel - physics.joint(memory, n, SLOTS.squash));
+  return {
+    at: add(a.$position, rotate(a.$facing, [link.at[0], link.at[1] - down, link.at[2]])),
+    facing: join(join(a.$facing, yaw(-physics.joint(memory, n, SLOTS.steer))), pitch(-physics.joint(memory, n, SLOTS.turned))),
+  };
+}
+
 /** The functions games call. S is always the state of the game that is running. */
 export const actions = {
   at(list, i, name) {
@@ -108,6 +121,8 @@ export const actions = {
     const wheel = physics.links[o.j].kind === 'wheel';
     if (field === 'angle') return get(wheel ? SLOTS.turned : SLOTS.angle);
     if (field === 'spin') return get(SLOTS.wheelSpin);
+    if (field === 'position') return jointPose(S.world, o.j).at;
+    if (field === 'facing') return jointPose(S.world, o.j).facing;
     if (field === 'broken') return get(SLOTS.cut) !== 0;
     return get(SLOTS[field]);
   },

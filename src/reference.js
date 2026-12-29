@@ -152,6 +152,8 @@ export const JOINT_FIELDS = {
   slip: { type: 'num', help: 'how much a tyre slides; over about 0.15 it squeals' },
   squash: { type: 'm', help: 'how far a wheel\'s spring is pressed in' },
   broken: { type: 'bool', help: 'true after cut()' },
+  position: { type: 'vec3 m', help: 'where it is; for a wheel, the middle of the hub' },
+  facing: { type: 'rot', help: 'which way it is turned; a wheel includes its steering and rolling' },
 };
 
 export const WORLD_FIELDS = {

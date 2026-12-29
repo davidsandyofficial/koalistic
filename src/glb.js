@@ -85,7 +85,13 @@ export function readModel(bytes) {
     const m = json.materials?.[i] ?? {};
     const p = m.pbrMetallicRoughness ?? {};
     const glow = m.extensions?.KHR_materials_emissive_strength?.emissiveStrength ?? 1;
+    const coat = m.extensions?.KHR_materials_clearcoat;
+    const alpha = p.baseColorFactor?.[3] ?? 1;
     return {
+      name: m.name ?? '',
+      // How much light goes through: windows, bottles and so on.
+      clear: m.extensions?.KHR_materials_transmission?.transmissionFactor ?? (m.alphaMode === 'BLEND' ? 1 - alpha : 0),
+      coat: coat?.clearcoatFactor ? Math.max(0.03, coat.clearcoatRoughnessFactor ?? 0) : 0,
       color: (p.baseColorFactor ?? [1, 1, 1, 1]).slice(0, 3), rough: p.roughnessFactor ?? 1, metal: p.metallicFactor ?? 1,
       glow: (m.emissiveFactor ?? [0, 0, 0]).map((v) => v * glow * 2),
       pictures: { paint: imageOf(p.baseColorTexture), surface: imageOf(p.metallicRoughnessTexture), bump: imageOf(m.normalTexture), glowing: imageOf(m.emissiveTexture) },
@@ -170,6 +176,9 @@ export function readModel(bytes) {
   baked.forEach((d) => {
     for (let i = 0; i < d.length; i++) if (i % 8 < 3) d[i] -= shift[i % 8];
   });
+  // A colour given in the game repaints the parts called paint, or everything if there are none.
+  const painted = parts.filter((p) => /paint/i.test(p.look.name));
+  for (const p of parts) p.look.tinted = !painted.length || painted.includes(p);
   const made = parts.map((p, i) => ({ mesh: { data: baked[i], index: p.index }, look: p.look, source: p }));
 
   // One solid for a figure that bends, or one for each part of a thing that doesn't.

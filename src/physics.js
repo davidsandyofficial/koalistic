@@ -1355,6 +1355,8 @@ export function createPhysics(defs, links = [], models = new Map()) {
     bodies,
     size: N,
     links,
+    /** Where a joint is held, in the space of its first body. */
+    anchor: (n) => pins[n].la,
     start,
     copy,
     step(state, list, env, dt) {

@@ -1,9 +1,10 @@
 // Reads a game's picture as plain data. The 3D renderer, the photo mode and AI agents all
 // start from the same scene, so what an agent is told is what a player sees.
 
-import { rotate } from './maths.js';
+import { join, rotate } from './maths.js';
 import { SLOTS } from './physics.js';
 import { cylinder, isLand } from './shapes.js';
+import { jointPose } from './world.js';
 
 const HUB = 0.62; // share of a wheel that is rim
 
@@ -115,17 +116,13 @@ function drawLinks(world, scene) {
     if (physics.joint(memory, n, SLOTS.cut) !== 0) return;
     const a = bodies[l.a];
     if (!a || !a.$active || !a.$visible) return;
-    const from = (o, p) => rotate(o.$facing, p).map((v, k) => v + o.$position[k]);
-    if (l.kind === 'wheel') {
-      const down = Math.max(0, l.travel - physics.joint(memory, n, SLOTS.squash));
-      const at = from(a, [l.at[0], l.at[1] - down, l.at[2]]);
+        if (l.kind === 'wheel') {
       const wide = l.radius * 0.62;
       const key = `${l.radius}`;
       if (!rubber.has(key)) rubber.set(key, [cylinder(l.radius, wide), cylinder(l.radius * HUB, wide * 1.04)]);
       const [tyre, rim] = rubber.get(key);
-      const steer = -physics.joint(memory, n, SLOTS.steer) / 2;
-      const roll = -physics.joint(memory, n, SLOTS.turned) / 2;
-      const turn = many([a.$facing, [0, Math.sin(steer), 0, Math.cos(steer)], [Math.sin(roll), 0, 0, Math.cos(roll)], [0, 0, Math.SQRT1_2, Math.SQRT1_2]]);
+      const { at, facing } = jointPose(world, n);
+      const turn = join(facing, [0, 0, Math.SQRT1_2, Math.SQRT1_2]);
       scene.pieces.push({ shape: tyre, material: 'rubber', position: at, facing: turn, color: null, centre: [0, 0, 0], round: 0.18 });
       scene.pieces.push({ shape: rim, material: 'aluminium', position: at, facing: turn, color: null, centre: [0, 0, 0], spokes: 5 });
       return;
@@ -140,16 +137,6 @@ function drawLinks(world, scene) {
     scene.pieces.push({ shape: { kind: 'cylinder', r: 0.012, h: 1 }, stretch: long, material: l.kind === 'spring' ? 'steel' : 'cloth', position: p.map((v, k) => v + gap[k] / 2), facing: upTo(gap.map((v) => v / long)), color: null, centre: [0, 0, 0] });
   });
 }
-const many = (list) => list.reduce((a, b) => [
-  a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
-  a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
-]);
-/** The rotation that takes straight up to a direction. */
-const upTo = ([x, y, z]) => {
-  if (y < -0.99999) return [1, 0, 0, 0];
-  const l = Math.hypot(z, x, 1 + y);
-  return [z / l, 0, -x / l, (1 + y) / l];
-};
 
 export const show = (p) => {
   if (typeof p === 'number') return String(Number(p.toFixed(2)));

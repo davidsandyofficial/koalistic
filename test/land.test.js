@@ -115,3 +115,30 @@ test('starting values can only ask about land declared above them', () => {
   const helped = (body) => body.replace('body Ball', 'fn on(x: m) -> vec3 m { return vec3(x, land_height(x, 0 m) + 2 m, 0 m) }\nbody Ball').replace(/position = .*\}/, 'position = on(5 m) }');
   build(helped(DRIVE));
 });
+
+test('a game can read where its wheels are, and draw its own', () => {
+  const p = build(`game "Cart" sketch
+rate 60 Hz
+input { move: stick }
+body Floor { shape = ground(); material = asphalt; fixed = true }
+body Cart { shape = box(1.6 m, 0.5 m, 3 m); material = steel; mass = 900 kg; position = vec3(0, 0.75 m, 0) }
+joint Wheel[4] = wheel(Cart, vec3((mod(index, 2) * 2 - 1) * 0.8 m, -0.2 m, if index < 2 then -1 m else 1 m), 0.3 m, 0.2 m, 40000 N/m, 3500 N*s/m)
+state { far = 0 m }
+tick {
+  steer(Wheel[0], 0.5 rad)
+  for w in Wheel { drive(w, 60 N*m) }
+  far = length(Wheel[3].position - Cart.position)
+}
+view { for w in Wheel { place(sphere(0.3 m), rubber, w.position, w.facing) } }
+`);
+  const sim = createSim(p);
+  for (let i = 0; i < 200; i++) sim.step({});
+  const { pieces } = sim.scene();
+  const drawn = pieces.filter((q) => q.shape.kind === 'sphere');
+  assert.equal(drawn.length, 4);
+  for (const q of drawn) assert.ok(Math.abs(q.position[1] - 0.3) < 0.02, `a hub is ${q.position[1]} m up`);
+  // The game's own wheels land where the automatic ones are drawn.
+  const auto = pieces.filter((q) => q.shape.kind === 'cylinder' && q.material === 'rubber');
+  auto.forEach((q, i) => q.position.forEach((v, k) => assert.ok(Math.abs(v - drawn[i].position[k]) < 1e-9)));
+  assert.ok(sim.state.$far > 1.2 && sim.state.$far < 1.6);
+});

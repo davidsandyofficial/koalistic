@@ -271,6 +271,7 @@ uniform vec3 uEye;
 uniform sampler2D uPaintTex, uBumpTex, uRoughTex, uGlowTex;
 uniform vec4 uPictures; // which of a model's own pictures exist
 uniform vec3 uGlow;
+uniform float uTinted; // does a colour from the game repaint this part?
 uniform vec2 uLawnAt;
 uniform float uSelfShade; // how far out blades of grass are drawn, or 0
 Surface surface() {
@@ -298,7 +299,7 @@ Surface surface() {
       vec3 m = texture(uBumpTex, vUV).xyz * 2.0 - 1.0;
       N = normalize(T * k * m.x - B * k * m.y + N * m.z);
     }
-    if (vTint.a > 0.5) s.color *= vTint.rgb;
+    if (vTint.a > 0.5 && uTinted > 0.5) s.color = uPictures.x > 0.5 ? s.color * vTint.rgb : vTint.rgb;
     s.normal = N; s.rough = clamp(s.rough, 0.03, 1.0);
     return s;
   }
@@ -1077,6 +1078,7 @@ const GLASS = `${HEAD}${PI}${HASH}${SKY}${SURFACE}${SURFACE_MAIN}${LIGHT}
 out vec4 color;
 uniform sampler2D uBehind;
 uniform vec3 uClearTint;
+uniform float uPane; // 1 for a thin window, which doesn't bend what is behind it
 uniform vec4 uClear; // refractive index, how clear, how thick, and the radius of a ball
 void main() {
   Surface s = surface();
@@ -1115,6 +1117,7 @@ void main() {
     vec2 uv = clamp(q.xy / q.w * 0.5 + 0.5, vec2(0.002), vec2(0.998));
     if (textureLod(uDepth, uv, 0.0).r >= gl_FragCoord.z - 0.0001) behind = textureLod(uBehind, uv, s.rough * 5.0).rgb;
   }
+  if (uPane > 0.5) { path = 1.0; behind = textureLod(uBehind, gl_FragCoord.xy / uScreen, s.rough * 5.0).rgb; }
   behind *= pow(uClearTint, vec3(path));
   vec3 cloudy = s.color * (textureLod(uDiffuseSky, domeUV(n), 0.0).rgb + uSunColor * 0.25 * max(0.0, dot(n, uSunDir)) / PI);
   vec3 through = mix(cloudy, behind, uClear.y);

@@ -516,7 +516,8 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
       const own = part.look;
       set('uKind', 3);
       set('uBase', own.color);
-      set('uBaseRough', own.rough);
+      set('uBaseRough', own.coat || own.rough);
+      set('uTinted', own.tinted ? 1 : 0);
       set('uMetal', own.metal);
       set('uGlow', own.glow);
       set('uPictures', [own.paint, own.bump, own.surface, own.glowing].map((p) => (p ? 1 : 0)));
@@ -554,14 +555,14 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
   function solids(each, wanted) {
     const mark = unitNext;
     for (const g of groups) {
-      if (!wanted(g)) continue;
       for (const part of g.mesh.parts) {
+        if (!wanted(g, part)) continue;
         unitNext = mark;
         each?.(g, part);
         drawGroup(g, part);
       }
     }
-    if (!wanted({ look: {}, cloth: true })) return;
+    if (!wanted({ look: {}, cloth: true, mesh: { parts: [] } }, {})) return;
     gl.disable(G.CULL_FACE);
     for (const c of cloths) {
       const g = { kind: 0, look: c.look, first: counted, list: [0], shape: null };
@@ -824,7 +825,8 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
     gl.enable(G.POLYGON_OFFSET_FILL);
     gl.polygonOffset(1.5, 2);
     gl.disable(G.CULL_FACE);
-    const cast = (g) => !g.look.glass && g.shape?.kind !== 'ground';
+    const isGlass = (g, part) => (g.kind === 3 ? part.look.clear > 0.01 : g.look.glass);
+    const cast = (g, part) => !isGlass(g, part) && g.shape?.kind !== 'ground';
     const fill = (i, m) => {
       S[i] = m;
       onto(shadows.to[i], shadows.size, shadows.size);
@@ -852,7 +854,7 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
       const t = 1 / Math.tan(Math.min(1.45, l.spread * 0.5 + 0.05));
       fill(3, times([t, 0, 0, 0, 0, t, 0, 0, 0, 0, -1.002, -1, 0, 0, -0.1002, 0], lookAt(l.at, l.at.map((v, a) => v + unit(l.direction)[a]))));
     } else S[3] = S[2];
-    const roofs = groups.some((g) => cast(g) && g.kind !== 1);
+    const roofs = groups.some((g) => g.kind !== 1 && g.mesh.parts.some((p) => cast(g, p)));
     if (roofs) fill(4, sunMatrix(eye.map((v, a) => v + f[a] * 12), 48, [0.0001, 1, 0]));
     else S[4] = S[2];
     gl.disable(G.POLYGON_OFFSET_FILL);
@@ -872,7 +874,7 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
     gl.clearBufferfv(G.COLOR, 0, [0, 1, 0, 1]);
     gl.clearBufferfv(G.COLOR, 1, [0, 0, 0, 0]);
     gl.clearBufferfv(G.DEPTH, 0, [1]);
-    const opaque = (g) => !g.look.glass;
+    const opaque = (g, part) => !isGlass(g, part);
     if (groups.length || cloths.length) {
       use('prepass');
       shared();
@@ -1012,7 +1014,7 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
       drawGrass();
       gl.enable(G.CULL_FACE);
     }
-    const glassy = groups.some((g) => g.look.glass);
+    const glassy = groups.some((g) => g.mesh.parts.some((p) => isGlass(g, p)));
     if (glassy || scene.water) {
       gl.bindFramebuffer(G.READ_FRAMEBUFFER, s.lightTo);
       gl.bindFramebuffer(G.DRAW_FRAMEBUFFER, s.behindTo);
@@ -1033,9 +1035,11 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
       bind('uBehind', s.behind);
       solids((g, part) => {
         setLook(g, part);
-        set('uClearTint', g.look.tint);
-        set('uClear', [g.look.m.ior, g.look.m.clear, thickness(g.shape), g.shape.kind === 'sphere' ? g.shape.r : 0]);
-      }, (g) => g.look.glass && !g.cloth);
+        const pane = g.kind === 3 ? part.look : null;
+        set('uClearTint', pane ? pane.color : g.look.tint);
+        set('uClear', pane ? [1.5, pane.clear, 1, 0] : [g.look.m.ior, g.look.m.clear, thickness(g.shape), g.shape.kind === 'sphere' ? g.shape.r : 0]);
+        set('uPane', pane ? 1 : 0);
+      }, (g, part) => !g.cloth && isGlass(g, part));
       gl.depthMask(false);
     }
     if (puffs.length) drawPuffs(scene, lit, eye, looking);
