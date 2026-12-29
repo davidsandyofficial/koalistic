@@ -35,7 +35,7 @@
 </header>
 <main class="wrap guide">
 <h1>Koalistic reference</h1>
-<p>Everything in version 0.4.0, written from the same tables the compiler uses. New here? Start with the <a href="guide.html">guide</a>. Working with a coding agent? Give it <a href="llms.txt">llms.txt</a>, which is this page as plain text.</p>
+<p>Everything in version 0.4.1, written from the same tables the compiler uses. New here? Start with the <a href="guide.html">guide</a>. Working with a coding agent? Give it <a href="llms.txt">llms.txt</a>, which is this page as plain text.</p>
 <ul class="toc">
   <li><a href="#rules-of-the-language">Rules of the language</a></li>
   <li><a href="#sections">Sections</a></li>
@@ -54,6 +54,8 @@
   <li><a href="#the-hud-block">The hud block</a></li>
   <li><a href="#the-draw-block-2d">The draw block (2D)</a></li>
   <li><a href="#sounds">Sounds</a></li>
+  <li><a href="#levels-and-lists-from-a-file">Levels and lists from a file</a></li>
+  <li><a href="#a-game-inside-your-own-page">A game inside your own page</a></li>
   <li><a href="#models-voices-and-music-from-elsewhere">Models, voices and music from elsewhere</a></li>
   <li><a href="#films-and-trailers">Films and trailers</a></li>
   <li><a href="#making-a-whole-game-step-by-step">Making a whole game, step by step</a></li>
@@ -83,6 +85,7 @@
 <li><code>game "Name" sketch|ship</code>, <code>rate 60 Hz</code> (1 to 1000; use 60 for 3D), <code>players 2</code>, <code>input { }</code></li>
 <li><code>const NAME = value</code>, <code>enum Phase { Menu, Playing }</code> (use as <code>Phase.Menu</code>)</li>
 <li><code>state { score = 0 }</code>, <code>keep { best }</code> (state values remembered between games)</li>
+<li><code>table Step = "steps.csv" { x: m; kind: Kind }</code>: rows from a file, read as <code>Step[i].x</code> and <code>Step.size</code></li>
 <li><code>entity Coin[20] { x = 0 m; taken = false }</code>: a group of things without physics. <code>index</code> is each one's number.</li>
 <li><code>body Crate[20] { shape = ...; material = ...; position = ...; hits = 0 }</code>: a group with real physics, drawn for you. Leave out <code>[20]</code> for a single one, then use it by name: <code>Car.velocity</code>.</li>
 <li><code>joint Name = hinge(...)</code> or <code>joint Name[9] = rope(Bead[index], Bead[index + 1], 0.3 m)</code></li>
@@ -321,7 +324,8 @@ world {
 <li><code>camera(eye: vec3 m, target: vec3 m)</code>: where the camera is and what it looks at</li>
 <li><code>chase(b: body, behind: m, above: m)</code>: a camera that follows smoothly behind a body</li>
 <li><code>orbit(centre: vec3 m, distance: m)</code>: a camera the player can drag around</li>
-<li><code>lens(length: m)</code>: focal length on a full-frame camera: 24 mm is wide, 85 mm is close</li>
+<li><code>lens(length: m, upright?: m)</code>: focal length on a full-frame camera: 24 mm is wide, 85 mm is close. A second one is for pictures taller than they are wide, such as a phone held upright</li>
+<li><code>bank(angle: angle)</code>: leans the camera over, as when a plane turns; positive leans to the right</li>
 <li><code>aperture(f: num)</code>: f-number: 1.8 blurs the background, 16 keeps everything sharp</li>
 <li><code>focus(distance: m)</code>: what distance is sharp; without it, the target is</li>
 <li><code>exposure(stops: num)</code>: brighter (+1 doubles) or darker</li>
@@ -363,6 +367,47 @@ world {
 <li><code>file(name: text)</code>: a recorded sound such as "splash.mp3"</li>
 </ul>
 <p>Play them from tick with <code>play(Ping)</code> or <code>play_at(Ping, position)</code>, or keep one going from view with <code>hear(Motor, position, pitch, volume)</code>.</p>
+
+<h2 id="levels-and-lists-from-a-file">Levels and lists from a file</h2>
+<p>Anything with many rows, such as the pieces of thirty levels, reads better as a .csv file next to the game. Say which columns there are, and what they hold:</p>
+<pre>enum Kind { Plank, Ice }
+table Step = "steps.csv" { kind: Kind; x: m; high: cm; turn: deg; paint: color; lit: bool }
+state { level = 0 }
+keep { level }
+body Slab[40] {
+  shape = box(3 m, 0.3 m, 3 m)
+  material = if Step[index].kind == Kind.Ice then ice else oak
+  position = vec3(Step[index].x, Step[index].high, index * -4 m)
+  facing = yaw(Step[index].turn)
+  color = Step[index].paint
+  fixed = true
+  active = index &lt; Step.size
+}</pre>
+<pre>kind, x, high, turn, paint, lit
+0, 0, 20, 0, #a8815a, 0
+1, 1.5, 65, 15, #dff4ff, 1</pre>
+<ul>
+<li><code>Step[i].x</code> is one value, with its unit; <code>Step.size</code> is how many rows there are. <code>let step = Step[i]</code> names a whole row for a moment. Nothing can change a table while the game runs.</li>
+<li>An index past either end takes the nearest row, so spare bodies in a group need <code>active = index &lt; Step.size</code>.</li>
+<li>An enum is written as its number, from 0; true and false as 1 and 0. Lines that start with <code>#</code> and a space are notes.</li>
+<li>Values in <code>keep</code> are known before the bodies are made. That is how one game holds many levels: keep <code>level</code>, and let the shapes and positions look it up.</li>
+</ul>
+<h2 id="a-game-inside-your-own-page">A game inside your own page</h2>
+<p>A page with its own menus can hold a game and drive it. This is how a title screen, a level list or a shop in HTML sits on top of the 3D picture.</p>
+<pre>import { compile } from './src/index.js';
+import { loadFiles, playGame } from './src/player.js';
+const { program } = compile(await (await fetch('roll.koala')).text());
+const models = await loadFiles(program, async (name) =&gt; (await fetch(name)).arrayBuffer());
+const game = playGame(document.querySelector('#game'), program, {
+  models,
+  bare: true,                                   // the picture alone; words and buttons are yours
+  start: { level: 3 },                          // values for the names in keep
+  inputs: () =&gt; ({ move: stick, jump: held }),  // what is pressed now
+  ticked: (sim) =&gt; showScore(sim.read('score')),
+});
+game.restart({ level: 4 });
+game.play('Ting');                              // one of the game's own sounds</pre>
+<p><code>game.film({ seconds: 15, shape: 'tall', title: 'My run' })</code> gives an MP4 of the last seconds. <code>game.sound = true</code> turns the sound on; browsers allow that only after a tap or a key.</p>
 
 <h2 id="models-voices-and-music-from-elsewhere">Models, voices and music from elsewhere</h2>
 <p>Most things can be built from shapes, materials and sound layers, and stay tiny. When you need something made elsewhere, put the file next to the game and name it.</p>

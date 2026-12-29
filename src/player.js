@@ -117,8 +117,21 @@ const keyName = (code = '') => ({ Space: 'space', ShiftLeft: 'shift', ArrowLeft:
  * Puts a game on the page.
  * @param {HTMLElement} home an element with a size
  * @param {object} program a compiled game
- * @param {{ models?: Map, loadFile?: Function, connect?: Function, seed?: number, quality?: string, quiet?: boolean, links?: { text: string, href: string }[] }} [options]
- *   `connect` opens a room for online play, see room.js; `links` go in the pause menu
+ * @param {object} [options]
+ * @param {Map} [options.models] from loadFiles
+ * @param {Function} [options.loadFile] fetches a file's bytes by name, for recordings
+ * @param {Function} [options.connect] opens a room for online play, see room.js
+ * @param {number} [options.seed]
+ * @param {string} [options.quality] 'low', 'medium' or 'high'; without it the game finds what is smooth
+ * @param {boolean} [options.quiet] starts with the sound off
+ * @param {{ text: string, href: string }[]} [options.links] for the pause menu
+ *
+ * For a game that lives inside a page with its own menus and buttons:
+ * @param {boolean} [options.bare] shows the picture alone, and leaves the words, buttons and remembering to the page
+ * @param {object} [options.start] what the names in the game's `keep` start as, such as { level: 3 }
+ * @param {() => object} [options.inputs] gives what is held down now, such as { move: [0, 1], jump: true }
+ * @param {(sim: object) => void} [options.ticked] called after every tick, to read the game with sim.read('score')
+ * @returns {object} with restart(values), play(sound, volume, pitch), film(options), sound, paused, sim and stop()
  */
 export function playGame(home, program, { models, loadFile, connect, seed, quality, quiet = false, links = [], bare = false, start = null, inputs = null, ticked = null } = {}) {
   const solid = program.bodyGroups.length > 0 || program.view !== null;
@@ -748,6 +761,10 @@ export function playGame(home, program, { models, loadFile, connect, seed, quali
     /** Starts again, with other values for `keep` if you give some. */
     restart,
     canFilm: canFilm(),
+    /** Plays one of the game's own sounds, such as for a button in the page. */
+    play(sound, volume = 1, pitch = 1) {
+      audio.events([{ do: 'play', sound, volume, pitch }]);
+    },
     /** Films the last seconds of play: { seconds, shape: 'wide' | 'tall' | 'square', title, progress(share, words), quit() }. */
     async film(options) {
       filming = true;

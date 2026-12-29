@@ -209,3 +209,15 @@ test('the mountain drive can be photographed, with its models, on every core', a
   assert.ok(parts.glass.clear > 0.5 && parts.paint.clear === 0);
   assert.ok(parts.paint.tinted && !parts.chrome.tinted && parts.paint.coat > 0);
 });
+
+test('starting again keeps the same land, so nothing has to be worked out or drawn afresh', () => {
+  const { program } = compile(`game "Again" sketch
+rate 60 Hz
+fn hills(x: m, z: m) -> m { return 4 m * noise(x / 90 m, z / 90 m) }
+state { deep = 0 }
+keep { deep }
+body Land { shape = landscape(hills, (20 + deep) * 1 m); material = grass; fixed = true }`);
+  const landOf = (kept) => createSim(program, { kept }).state.$Land[0].$shape;
+  assert.equal(landOf({}), landOf({}));
+  assert.notEqual(landOf({}), landOf({ deep: 5 }));
+});

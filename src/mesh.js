@@ -4,13 +4,14 @@
 // A mesh is { data, index }: eight numbers for each corner (place, normal, u and v).
 
 const ROUND = 40;
+let plain = false; // simpler meshes, for phones
 
 const meshOf = (points, index) => ({ data: new Float32Array(points), index: points.length / 8 > 65535 ? new Uint32Array(index) : new Uint16Array(index) });
 
 function boxMesh(w, h, d, bevel) {
   const half = [w / 2, h / 2, d / 2];
   const r = Math.min(bevel, ...half.map((v) => v * 0.35));
-  const N = 3; // steps around a rounded edge
+  const N = plain ? 1 : 3; // steps around a rounded edge
   const points = [];
   const index = [];
   const lines = (H) => {
@@ -75,8 +76,11 @@ const arc = (cx, cy, r, from, to, n) => Array.from({ length: n + 1 }, (_, i) => 
   return [cx + r * Math.cos(a), cy + r * Math.sin(a), Math.cos(a), Math.sin(a)];
 });
 
+/** Small things need fewer corners to look round: 48 for a football, 24 for a golf ball. */
+const cornersFor = (r, full) => 2 * Math.round(Math.min(48, Math.max(12, 48 * Math.sqrt(r / full))) * (plain ? 0.36 : 0.5));
 function sphereMesh(r) {
-  return lathe(arc(0, 0, r, -Math.PI / 2, Math.PI / 2, 24).map(([x, ...rest]) => [Math.max(0, x), ...rest]), 48);
+  const n = cornersFor(r, 0.1);
+  return lathe(arc(0, 0, r, -Math.PI / 2, Math.PI / 2, n / 2).map(([x, ...rest]) => [Math.max(0, x), ...rest]), n);
 }
 function capsuleMesh(r, h) {
   const half = h / 2 - r;
@@ -85,7 +89,7 @@ function capsuleMesh(r, h) {
 function cylinderMesh(r, h, round = 0) {
   const b = Math.min(round || 0.012, r * 0.3, h * 0.3);
   const y = h / 2;
-  return lathe([[0, -y, 0, -1], ...arc(r - b, -y + b, b, -Math.PI / 2, 0, 3), ...arc(r - b, y - b, b, 0, Math.PI / 2, 3), [0, y, 0, 1]], 48);
+  return lathe([[0, -y, 0, -1], ...arc(r - b, -y + b, b, -Math.PI / 2, 0, 3), ...arc(r - b, y - b, b, 0, Math.PI / 2, 3), [0, y, 0, 1]], cornersFor(r, 0.35));
 }
 function coneMesh(r, h) {
   // Centred on its centre of mass, a quarter of the way up.
@@ -185,8 +189,20 @@ function shardMesh({ points: P, faces, curves }) {
   return meshOf(points, index);
 }
 
-/** Builds the triangles for a shape, centred the way the language places it. */
-export function makeMesh(shape, { models, round } = {}) {
+/**
+ * Builds the triangles for a shape, centred the way the language places it.
+ * @param {object} shape
+ * @param {{ models?: Map, round?: number, simple?: boolean }} [options] `simple` uses about a third of the triangles
+ */
+export function makeMesh(shape, { simple = plain, ...options } = {}) {
+  plain = simple;
+  try {
+    return meshFor(shape, options);
+  } finally {
+    plain = false;
+  }
+}
+function meshFor(shape, { models, round }) {
   switch (shape.kind) {
     case 'sphere': return sphereMesh(shape.r);
     case 'box': return boxMesh(shape.w, shape.h, shape.d, 0.012 + 0.012 * Math.min(1, shape.w, shape.h, shape.d));

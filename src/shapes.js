@@ -41,7 +41,17 @@ export const terrain = (height, across, cell) => {
  * Endless land from a height function, with gullies up to `depth` deep. A route gives the
  * middle of a road at each z, as how far across and how high, and the land shapes itself to it.
  */
-export const landscape = (height, depth = 0, route = null, width = 7) => ({ kind: 'landscape', height, depth: Math.max(0, depth), route, width: route ? width : 0, tiles: new Map(), names: [height.name, route?.name ?? ''] });
+const lands = new WeakMap(); // land made before, by its height function
+/** The same functions and numbers always give the very same land, so a game that starts again has it ready. */
+export function landscape(height, depth = 0, route = null, width = 7) {
+  if (!lands.has(height)) lands.set(height, []);
+  const made = lands.get(height);
+  const wide = route ? width : 0;
+  const deep = Math.max(0, depth);
+  let land = made.find((l) => l.depth === deep && l.route === route && l.width === wide);
+  if (!land) made.push((land = { kind: 'landscape', height, depth: deep, route, width: wide, tiles: new Map(), names: [height.name, route?.name ?? ''] }));
+  return land;
+}
 export const model = (file, tall) => ({ kind: 'model', file, tall: size(tall) });
 
 /** Land has no far side, and holds up whatever is on it. */

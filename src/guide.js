@@ -119,6 +119,7 @@ const RULES = `## Rules of the language
 - \`game "Name" sketch|ship\`, \`rate 60 Hz\` (1 to 1000; use 60 for 3D), \`players 2\`, \`input { }\`
 - \`const NAME = value\`, \`enum Phase { Menu, Playing }\` (use as \`Phase.Menu\`)
 - \`state { score = 0 }\`, \`keep { best }\` (state values remembered between games)
+- \`table Step = "steps.csv" { x: m; kind: Kind }\`: rows from a file, read as \`Step[i].x\` and \`Step.size\`
 - \`entity Coin[20] { x = 0 m; taken = false }\`: a group of things without physics. \`index\` is each one's number.
 - \`body Crate[20] { shape = ...; material = ...; position = ...; hits = 0 }\`: a group with real physics, drawn for you. Leave out \`[20]\` for a single one, then use it by name: \`Car.velocity\`.
 - \`joint Name = hinge(...)\` or \`joint Name[9] = rope(Bead[index], Bead[index + 1], 0.3 m)\`
@@ -246,6 +247,60 @@ The game is played exactly as scripted, and every picture gets the time it needs
 - Players can do it too: Pause, then "Make a film", turns their last seconds of play into a film to save or share, on a phone as well.
 - For a trailer, script the best ten seconds rather than the first ten. Give the game a camera state that a hidden button switches, so that the film can cut between views.`;
 
+const TABLES = `## Levels and lists from a file
+
+Anything with many rows, such as the pieces of thirty levels, reads better as a .csv file next to the game. Say which columns there are, and what they hold:
+
+\`\`\`
+enum Kind { Plank, Ice }
+table Step = "steps.csv" { kind: Kind; x: m; high: cm; turn: deg; paint: color; lit: bool }
+state { level = 0 }
+keep { level }
+body Slab[40] {
+  shape = box(3 m, 0.3 m, 3 m)
+  material = if Step[index].kind == Kind.Ice then ice else oak
+  position = vec3(Step[index].x, Step[index].high, index * -4 m)
+  facing = yaw(Step[index].turn)
+  color = Step[index].paint
+  fixed = true
+  active = index < Step.size
+}
+\`\`\`
+
+\`\`\`
+kind, x, high, turn, paint, lit
+0, 0, 20, 0, #a8815a, 0
+1, 1.5, 65, 15, #dff4ff, 1
+\`\`\`
+
+- \`Step[i].x\` is one value, with its unit; \`Step.size\` is how many rows there are. \`let step = Step[i]\` names a whole row for a moment. Nothing can change a table while the game runs.
+- An index past either end takes the nearest row, so spare bodies in a group need \`active = index < Step.size\`.
+- An enum is written as its number, from 0; true and false as 1 and 0. Lines that start with \`#\` and a space are notes.
+- Values in \`keep\` are known before the bodies are made. That is how one game holds many levels: keep \`level\`, and let the shapes and positions look it up.
+
+## A game inside your own page
+
+A page with its own menus can hold a game and drive it. This is how a title screen, a level list or a shop in HTML sits on top of the 3D picture.
+
+\`\`\`js
+import { compile } from './src/index.js';
+import { loadFiles, playGame } from './src/player.js';
+const { program } = compile(await (await fetch('roll.koala')).text());
+const models = await loadFiles(program, async (name) => (await fetch(name)).arrayBuffer());
+const game = playGame(document.querySelector('#game'), program, {
+  models,
+  bare: true,                                   // the picture alone; words and buttons are yours
+  start: { level: 3 },                          // values for the names in keep
+  inputs: () => ({ move: stick, jump: held }),  // what is pressed now
+  ticked: (sim) => showScore(sim.read('score')),
+});
+game.restart({ level: 4 });
+game.play('Ting');                              // one of the game's own sounds
+\`\`\`
+
+\`game.film({ seconds: 15, shape: 'tall', title: 'My run' })\` gives an MP4 of the last seconds. \`game.sound = true\` turns the sound on; browsers allow that only after a tap or a key.
+`;
+
 const ASSETS = `## Models, voices and music from elsewhere
 
 Most things can be built from shapes, materials and sound layers, and stay tiny. When you need something made elsewhere, put the file next to the game and name it.
@@ -296,6 +351,7 @@ const TOPICS = {
   actions: ['what tick can do, and questions a game can ask', () => `## Acting on the world (tick only)\n\n${functions('act')}\n\n## Asking about the world\n\n${functions('ask')}`],
   view: ['camera, light, effects and words on screen', () => `## The view block (3D)\n\nBodies are drawn for you. Without a view block you still get daylight and a camera you can drag.\n\n${functions('view')}\n\n## The hud block\n\n${functions('hud')}\n\n## The draw block (2D)\n\nDistances are in metres with y up: \`camera(x, y, width)\`, \`background(color)\`, \`circle(x, y, r, color)\`, \`box(x, y, w, h, color)\` centred, \`line(x1, y1, x2, y2, thickness, color)\`, \`label(x, y, text or values...)\`.`],
   sound: ['sounds and music', () => `## Sounds\n\nThings that touch make the right sound by themselves. For the rest, write a \`sound\` block out of these layers:\n\n${functions('sound')}\n\nPlay them from tick with \`play(Ping)\` or \`play_at(Ping, position)\`, or keep one going from view with \`hear(Motor, position, pitch, volume)\`.`],
+  tables: ['levels from .csv files, and games inside your own web page', () => TABLES],
   assets: ['3D models, voices and music made elsewhere, and free tools that make them', () => ASSETS],
   film: ['trailers: an MP4 of the game, with sound', () => FILM],
   studio: ['how to make a whole game, for one agent or several', () => STUDIO],
@@ -358,6 +414,6 @@ ${guide('example')}
 
 ${RULES}
 
-${['bodies', 'land', 'breaking', 'weather', 'materials', 'joints', 'actions', 'view', 'sound', 'assets', 'maths', 'film', 'studio', 'errors'].map(guide).join('\n\n')}
+${['bodies', 'land', 'breaking', 'weather', 'materials', 'joints', 'actions', 'view', 'sound', 'tables', 'assets', 'maths', 'film', 'studio', 'errors'].map(guide).join('\n\n')}
 `;
 }

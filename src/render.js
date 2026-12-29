@@ -384,7 +384,10 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
         const found = models.get(shape.file);
         const k = found ? shape.tall / found.height : 1;
         m = { model: found, k, parts: (found?.parts ?? []).map((p) => ({ ...upload(p.mesh), look: p.look, skin: p })) };
-      } else m = { parts: [upload(makeMesh(shape, { models, round }))] };
+        const [low, high] = [[Infinity, Infinity], [-Infinity, -Infinity]];
+        for (const { mesh: { data } } of found?.parts ?? []) for (let i = 0; i < data.length; i += 8) for (const a of [0, 1]) [low[a], high[a]] = [Math.min(low[a], data[i + a * 2]), Math.max(high[a], data[i + a * 2])];
+        m.span = Math.max(0, high[0] - low[0], high[1] - low[1]) * k;
+      } else m = { parts: [upload(makeMesh(shape, { models, round, simple: level.tier === 0 }))] };
       meshes.set(key, m);
     }
     m.used = frame;
@@ -785,6 +788,7 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
   }
   let wetness = -1;
   let lying = -1; // snow
+  let shownAt = 0; // the game's own clock in the last picture
   const RAIN_MOST = [2600, 5200, 9000];
   function drawRain(scene, view, eye, S, sheltered, s) {
     use('rain');
@@ -1023,6 +1027,8 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
     updateSky(scene, dt, eyeAt);
     shadeClouds(scene, eye, eyeAt);
     // Things take a while to get wet, and longer to dry.
+    if (scene.time < shownAt - 0.5) wetness = lying = -1; // the game has started again, so the ground is as this one says
+    shownAt = scene.time;
     const soaked = Math.min(1, scene.rain * 1.6);
     wetness = wetness < 0 ? soaked : wetness + (soaked - wetness) * (1 - Math.exp(-dt / (soaked > wetness ? 5 : 22)));
     lying = lying < 0 ? scene.snow : lying + (scene.snow - lying) * (1 - Math.exp(-dt / 12));
@@ -1076,13 +1082,15 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
     gl.disable(G.CULL_FACE);
     const isGlass = (g, part) => (g.kind === 3 ? part.look.clear > 0.01 : g.look.glass);
     const cast = (g, part) => !isGlass(g, part) && g.shape?.kind !== 'ground';
+    // Only something as big as a car keeps the weather off the ground: rain and snow drift in under a ball.
+    const broad = ({ shape, mesh }) => (mesh.span ?? (shape?.r ? shape.r * 2 : shape?.w ? Math.max(shape.w, shape.d) : Infinity)) > 2.4;
     const fill = (i, m) => {
       S[i] = m;
       onto(shadows.to[i], shadows.size, shadows.size);
       gl.clear(G.DEPTH_BUFFER_BIT);
       set('uView', m);
       // Something close by never needs the shadow map meant for far away.
-      solids(null, vista && i === 2 ? (g, part) => cast(g, part) && !(g.kind === 3 && g.list.every((q) => Math.hypot(q[3] - eye[0], q[7] - eye[1], q[11] - eye[2]) < 22)) : cast);
+      solids(null, i === 4 ? (g, part) => cast(g, part) && broad(g) : vista && i === 2 ? (g, part) => cast(g, part) && !(g.kind === 3 && g.list.every((q) => Math.hypot(q[3] - eye[0], q[7] - eye[1], q[11] - eye[2]) < 22)) : cast);
       if (grove && i < 3) {
         const sway = () => {
           set('uView', m);
@@ -1104,9 +1112,9 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
       const t = 1 / Math.tan(Math.min(1.45, l.spread * 0.5 + 0.05));
       fill(3, times([t, 0, 0, 0, 0, t, 0, 0, 0, 0, -1.002, -1, 0, 0, -0.1002, 0], lookAt(l.at, l.at.map((v, a) => v + unit(l.direction)[a]))));
     } else S[3] = S[2];
-    const roofs = groups.some((g) => g.kind !== 1 && g.mesh.parts.some((p) => cast(g, p)));
+    const roofs = groups.some((g) => g.kind !== 1 && broad(g) && g.mesh.parts.some((p) => cast(g, p)));
     // Glass lets the light of the sky in, but keeps the rain and the snow out.
-    const panes = scene.rain + scene.snow + wetness + lying > 0.002 && groups.some((g) => g.mesh.parts.some((p) => isGlass(g, p)));
+    const panes = scene.rain + scene.snow + wetness + lying > 0.002 && groups.some((g) => broad(g) && g.mesh.parts.some((p) => isGlass(g, p)));
     const sheltered = panes ? 2 : roofs ? 1 : 0;
     if (roofs || panes) fill(4, sunMatrix(eye.map((v, a) => v + f[a] * 12), 48, [0.0001, 1, 0]));
     else S[4] = S[2];
@@ -1114,7 +1122,7 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
       onto(shadows.to[5], shadows.size, shadows.size);
       gl.clear(G.DEPTH_BUFFER_BIT);
       set('uView', S[4]);
-      solids(null, (g, part) => isGlass(g, part));
+      solids(null, (g, part) => broad(g) && isGlass(g, part));
     }
     gl.disable(G.POLYGON_OFFSET_FILL);
     gl.enable(G.CULL_FACE);

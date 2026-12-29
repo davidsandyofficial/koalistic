@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.1 (2026-12-29)
+
+What rebuilding a whole 30-level game in Koalistic taught us.
+
+- `table Step = "steps.csv" { x: m; kind: Kind }` reads levels and lists from a file, with units. Values in `keep` are known before the bodies are made, so one game can hold many levels
+- A game can live inside your own page: `playGame` takes `bare`, `start`, `inputs` and `ticked`, and gives back `restart(values)`, `play(sound)` and `film(options)`
+- `bank(angle)` leans the camera, and `lens(20 mm, 44 mm)` has a second lens for upright phones
+- Fixed: a thin splinter that spun fast could gain speed out of nothing, and fling whatever it touched into the distance. It needed a world without air to show
+- Fixed: trees of another colour turned green far away
+- Fixed: snow and puddles from the last level stayed on the ground of the next
+- Starting again no longer works out or draws the land afresh, so it is immediate
+- Phones draw boxes, balls and pillars with about a third of the triangles
+
+
 ## 0.4.0 (2026-12-29)
 
 Things break now, weather comes over the hills, and any game can film itself. The new example, Wrecking Day, is a brick house and eight cannonballs.

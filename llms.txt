@@ -1,6 +1,6 @@
 # Koalistic
 
-> Koalistic is a free, open-source game programming language and engine, made to be written by people and by AI agents. One small text file gives you a 3D game with real physics, real materials, natural light, sound made from physics, and online play. It checks physical units, replays every run exactly, and sends bots to find bugs. Version 0.4.0, MIT license, by David Sandy.
+> Koalistic is a free, open-source game programming language and engine, made to be written by people and by AI agents. One small text file gives you a 3D game with real physics, real materials, natural light, sound made from physics, and online play. It checks physical units, replays every run exactly, and sends bots to find bugs. Version 0.4.1, MIT license, by David Sandy.
 
 - Website and playground: https://davidsandyofficial.github.io/koalistic/
 - Guide: https://davidsandyofficial.github.io/koalistic/guide.html
@@ -157,6 +157,7 @@ playtest "you can walk and jump" {
 - `game "Name" sketch|ship`, `rate 60 Hz` (1 to 1000; use 60 for 3D), `players 2`, `input { }`
 - `const NAME = value`, `enum Phase { Menu, Playing }` (use as `Phase.Menu`)
 - `state { score = 0 }`, `keep { best }` (state values remembered between games)
+- `table Step = "steps.csv" { x: m; kind: Kind }`: rows from a file, read as `Step[i].x` and `Step.size`
 - `entity Coin[20] { x = 0 m; taken = false }`: a group of things without physics. `index` is each one's number.
 - `body Crate[20] { shape = ...; material = ...; position = ...; hits = 0 }`: a group with real physics, drawn for you. Leave out `[20]` for a single one, then use it by name: `Car.velocity`.
 - `joint Name = hinge(...)` or `joint Name[9] = rope(Bead[index], Bead[index + 1], 0.3 m)`
@@ -410,7 +411,8 @@ Bodies are drawn for you. Without a view block you still get daylight and a came
 - `camera(eye: vec3 m, target: vec3 m)`: where the camera is and what it looks at
 - `chase(b: body, behind: m, above: m)`: a camera that follows smoothly behind a body
 - `orbit(centre: vec3 m, distance: m)`: a camera the player can drag around
-- `lens(length: m)`: focal length on a full-frame camera: 24 mm is wide, 85 mm is close
+- `lens(length: m, upright?: m)`: focal length on a full-frame camera: 24 mm is wide, 85 mm is close. A second one is for pictures taller than they are wide, such as a phone held upright
+- `bank(angle: angle)`: leans the camera over, as when a plane turns; positive leans to the right
 - `aperture(f: num)`: f-number: 1.8 blurs the background, 16 keeps everything sharp
 - `focus(distance: m)`: what distance is sharp; without it, the target is
 - `exposure(stops: num)`: brighter (+1 doubles) or darker
@@ -454,6 +456,60 @@ Things that touch make the right sound by themselves. For the rest, write a `sou
 - `file(name: text)`: a recorded sound such as "splash.mp3"
 
 Play them from tick with `play(Ping)` or `play_at(Ping, position)`, or keep one going from view with `hear(Motor, position, pitch, volume)`.
+
+## Levels and lists from a file
+
+Anything with many rows, such as the pieces of thirty levels, reads better as a .csv file next to the game. Say which columns there are, and what they hold:
+
+```
+enum Kind { Plank, Ice }
+table Step = "steps.csv" { kind: Kind; x: m; high: cm; turn: deg; paint: color; lit: bool }
+state { level = 0 }
+keep { level }
+body Slab[40] {
+  shape = box(3 m, 0.3 m, 3 m)
+  material = if Step[index].kind == Kind.Ice then ice else oak
+  position = vec3(Step[index].x, Step[index].high, index * -4 m)
+  facing = yaw(Step[index].turn)
+  color = Step[index].paint
+  fixed = true
+  active = index < Step.size
+}
+```
+
+```
+kind, x, high, turn, paint, lit
+0, 0, 20, 0, #a8815a, 0
+1, 1.5, 65, 15, #dff4ff, 1
+```
+
+- `Step[i].x` is one value, with its unit; `Step.size` is how many rows there are. `let step = Step[i]` names a whole row for a moment. Nothing can change a table while the game runs.
+- An index past either end takes the nearest row, so spare bodies in a group need `active = index < Step.size`.
+- An enum is written as its number, from 0; true and false as 1 and 0. Lines that start with `#` and a space are notes.
+- Values in `keep` are known before the bodies are made. That is how one game holds many levels: keep `level`, and let the shapes and positions look it up.
+
+## A game inside your own page
+
+A page with its own menus can hold a game and drive it. This is how a title screen, a level list or a shop in HTML sits on top of the 3D picture.
+
+```js
+import { compile } from './src/index.js';
+import { loadFiles, playGame } from './src/player.js';
+const { program } = compile(await (await fetch('roll.koala')).text());
+const models = await loadFiles(program, async (name) => (await fetch(name)).arrayBuffer());
+const game = playGame(document.querySelector('#game'), program, {
+  models,
+  bare: true,                                   // the picture alone; words and buttons are yours
+  start: { level: 3 },                          // values for the names in keep
+  inputs: () => ({ move: stick, jump: held }),  // what is pressed now
+  ticked: (sim) => showScore(sim.read('score')),
+});
+game.restart({ level: 4 });
+game.play('Ting');                              // one of the game's own sounds
+```
+
+`game.film({ seconds: 15, shape: 'tall', title: 'My run' })` gives an MP4 of the last seconds. `game.sound = true` turns the sound on; browsers allow that only after a tap or a key.
+
 
 ## Models, voices and music from elsewhere
 
