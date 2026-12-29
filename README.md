@@ -6,9 +6,9 @@
 
 [![Tests](https://github.com/davidsandyofficial/koalistic/actions/workflows/test.yml/badge.svg)](https://github.com/davidsandyofficial/koalistic/actions/workflows/test.yml)
 
-![A teal car leans into a turn on red dirt, with a gum tree behind it](assets/pictures/hero.webp)
+![A red classic car on an empty mountain road, with golden tussock, pines and snowy peaks](assets/pictures/hero.webp)
 
-That's [Outback Rally](https://davidsandyofficial.github.io/koalistic/play.html?game=outback-rally), about 200 lines of Koalistic, in the built-in photo mode. Here is a smaller game, and it's complete:
+That's [Tussock Pass](https://davidsandyofficial.github.io/koalistic/play.html?game=tussock-pass), an endless drive in about 250 lines of Koalistic, in the built-in photo mode. Here is a smaller game, and it's complete:
 
 ```
 game "First Steps" ship
@@ -36,6 +36,7 @@ always "the ball stays in the world" { Ball.position.y > 0 m }
 
 - **Real materials.** `material = oak` sets the weight, grip, bounce, sound and looks. There are 40, and you can make your own.
 - **Real physics.** Stacks, ropes, hinges, cars with real tyres, wind, water, cloth. It's tested against textbook formulas.
+- **Endless land.** Describe a valley in a few lines and get mountains with real-looking gullies, a road, forests and snow, for as far as you can drive. Or start from [real height data](https://davidsandyofficial.github.io/koalistic/guide.html#land).
 - **Real light.** Sun, sky, shadows, reflections and lamps in lumens, live in a browser. A photo mode traces light rays for even better pictures.
 - **Sound from physics.** Knocks, rolls and engines are worked out, not recorded. Music is written as notes.
 - **Online play.** Say `players 4`. There is no network code to write.

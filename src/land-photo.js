@@ -104,6 +104,7 @@ export function bakeLand(scene, view, aspect) {
         if (s.where && pick >= s.where(x, z)) continue;
         if (L.route && abs(toRoad(L, x, z)[0]) - L.width / 2 < plan.clear) continue;
         const y = landHeight(L, x, z);
+        if (plan.green && scene.water && y + oy < scene.water.level + 0.25) continue;
         const slope = [(landHeight(L, x + 0.5, z) - y) / 0.5, (landHeight(L, x, z + 0.5) - y) / 0.5];
         if (1 / hypot(slope[0], 1, slope[1]) < plan.steep + (other - 0.5) * 0.08) continue;
         let size = plan.size[0] + (plan.size[1] - plan.size[0]) * other * other;

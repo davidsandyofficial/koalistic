@@ -395,9 +395,6 @@ export function createVista(gl, kit, shape, level, surveyOf) {
     shareSlopes: () => kit.bind('uLandB', slopes, G.TEXTURE_2D_ARRAY),
     /** Metres across the land that repeat every `every` metres, seen from the base. */
     wrap: (every) => base.map((v) => v - Math.floor(v / every) * every),
-    get far() {
-      return reach * 2 ** (rings - 1);
-    },
     remove() {
       for (const t of [raw, slopes, light, ...surveys.map((s) => s.t)]) gl.deleteTexture(t);
       for (const f of [...rawTo, ...lookTo]) gl.deleteFramebuffer(f);

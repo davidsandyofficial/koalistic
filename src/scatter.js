@@ -15,7 +15,7 @@ const PLACE = (shape, name) => `#version 300 es
 precision highp float;
 precision highp int;
 uniform ivec2 uFrom, uAt;
-uniform float uGap, uSeed;
+uniform float uGap, uSeed, uWet; // uWet: how high the water stands
 uniform vec4 uRule; // least upright ground, metres kept from the road, snow line, is it green?
 uniform vec2 uSizes;
 out vec4 color;
@@ -31,6 +31,7 @@ void main() {
   float near_ = abs(road_(p).x) - ${(shape.width / 2).toFixed(3)};
   if (near_ < uRule.y) return;
   float e = 0.5, y = land_(p, 0.25);
+  if (uRule.w > 0.5 && y < uWet + 0.25) return;
   vec2 slope = vec2(land_(p + vec2(e, 0.0), 0.25) - y, land_(p + vec2(0.0, e), 0.25) - y) / e;
   if (1.0 / sqrt(1.0 + dot(slope, slope)) < uRule.x + (other - 0.5) * 0.08) return;
   float size = mix(uSizes.x, uSizes.y, other * other);
@@ -166,6 +167,7 @@ export function createScatter(gl, kit, shape, { tier, linear }) {
 
   const sheet = kit.texture(SIDE * SHEET, SIDE * SHEET, G.RGBA16F, { filter: G.NEAREST });
   const sheetTo = kit.target([sheet]);
+  let wet = -1e6;
   let asked = null; // tiles whose answers are on their way back
 
   function spreadFor(s, i, snowline) {
@@ -232,6 +234,7 @@ export function createScatter(gl, kit, shape, { tier, linear }) {
       kit.set('uSeed', q.seed);
       kit.set('uRule', [plan.steep, plan.clear, q.snowline, plan.green ? 1 : 0]);
       kit.set('uSizes', plan.size);
+      kit.set('uWet', wet);
       gl.scissor(at[0], at[1], SIDE, SIDE);
       kit.triangle();
       q.tiles.set(`${i},${j}`, { i, j, n: 0 });
@@ -415,7 +418,8 @@ export function createScatter(gl, kit, shape, { tier, linear }) {
 
   return {
     shape,
-    update(list, eye, base, planes, snowline, vistaKit) {
+    update(list, eye, base, planes, snowline, water, vistaKit) {
+      wet = water;
       for (const q of spreads.values()) q.used = false;
       list.forEach((s, i) => PLANTS[s.kind] && spreadFor(s, i, snowline));
       collect();

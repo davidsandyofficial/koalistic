@@ -80,7 +80,7 @@
           "name": "Is Koalistic a replacement for Unity or Unreal Engine?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "No. Koalistic 0.2 suits small and medium games, prototypes, physics experiments and games written with AI agents. It runs in a web browser and is comfortable with a few hundred moving things, not a whole city. It has no visual editor, and models come from other programs as .glb files."
+            "text": "No. Koalistic suits small and medium games, prototypes, physics experiments and games written with AI agents. It runs in a web browser. It draws endless countryside and is comfortable with a few hundred moving things, but not a whole city. It has no visual editor, and models come from other programs as .glb files."
           }
         },
         {
@@ -88,7 +88,7 @@
           "name": "How realistic are the graphics?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Light is measured in real units and materials follow the same rules as in modern engines, with sun, sky, shadows, reflections, grass, water, depth of field and more. A photo mode traces light rays for even better pictures. The live version trades some of that for speed, and lowers its own quality on slow phones."
+            "text": "Light is measured in real units and materials follow the same rules as in modern engines, with sun, sky, shadows, reflections, forests, mountains, water, depth of field and more. A photo mode traces light rays for even better pictures. The live version trades some of that for speed, and lowers its own quality on slow phones."
           }
         },
         {
@@ -167,16 +167,22 @@
 
 <div class="wrap">
   <div class="front" id="front">
-    <img src="assets/pictures/hero.webp" width="1280" height="720" fetchpriority="high" alt="A teal car leans into a turn on red dirt, with a gum tree behind it">
+    <img src="assets/pictures/hero.webp" width="1280" height="720" fetchpriority="high" alt="A red classic car on an empty mountain road, with golden tussock, pines and snowy peaks">
     <div class="live-game" id="front-game"></div>
     <button class="main" id="begin" type="button">Play it here</button>
   </div>
-  <p class="caption">Outback Rally, about 200 lines of Koalistic. The picture is from its photo mode. <a href="play.html?game=outback-rally">Play it full screen</a>.</p>
+  <p class="caption">Tussock Pass, an endless mountain drive in about 250 lines of Koalistic. The picture is from its photo mode. <a href="play.html?game=tussock-pass">Play it full screen</a>.</p>
 </div>
 
 <section class="wrap" id="games">
   <h2>Games to play and take apart</h2>
   <ul class="games">
+    <li>
+      <a class="shot" href="play.html?game=tussock-pass"><img src="assets/pictures/pass.webp" width="880" height="495" loading="lazy" alt="Tussock Pass: a red classic car stops on a mountain road"></a>
+      <h3>Tussock Pass</h3>
+      <p>Drive a classic car through mountains that never end. Sit back and let it cruise, or take the wheel.</p>
+      <p class="go"><a href="play.html?game=tussock-pass">Play Tussock Pass</a><a href="https://github.com/davidsandyofficial/koalistic/blob/main/examples/tussock-pass.koala">Read its code</a></p>
+    </li>
     <li>
       <a class="shot" href="play.html?game=outback-rally"><img src="assets/pictures/gate.webp" width="880" height="495" loading="lazy" alt="Outback Rally: drive a lap around a waterhole"></a>
       <h3>Outback Rally</h3>
@@ -371,8 +377,8 @@ koalistic build game.koala</pre>
 <section class="wrap" id="questions">
   <h2>Questions</h2>
   <details open><summary>What is Koalistic?</summary><p>Koalistic is a free, open-source programming language and engine for 2D and 3D games. You describe a game in one small text file, and it handles the physics, materials, light, sound, touch controls and online play. It also checks your units and sends in bots to find bugs.</p></details>
-  <details><summary>Is it a replacement for Unity or Unreal Engine?</summary><p>No. Koalistic 0.2 suits small and medium games, prototypes, physics experiments and games written with AI agents. It runs in a web browser and is comfortable with a few hundred moving things, not a whole city. It has no visual editor, and models come from other programs as .glb files.</p></details>
-  <details><summary>How realistic are the graphics?</summary><p>Light is measured in real units and materials follow the same rules as in modern engines, with sun, sky, shadows, reflections, grass, water, depth of field and more. A photo mode traces light rays for even better pictures. The live version trades some of that for speed, and lowers its own quality on slow phones.</p></details>
+  <details><summary>Is it a replacement for Unity or Unreal Engine?</summary><p>No. Koalistic suits small and medium games, prototypes, physics experiments and games written with AI agents. It runs in a web browser. It draws endless countryside and is comfortable with a few hundred moving things, but not a whole city. It has no visual editor, and models come from other programs as .glb files.</p></details>
+  <details><summary>How realistic are the graphics?</summary><p>Light is measured in real units and materials follow the same rules as in modern engines, with sun, sky, shadows, reflections, forests, mountains, water, depth of field and more. A photo mode traces light rays for even better pictures. The live version trades some of that for speed, and lowers its own quality on slow phones.</p></details>
   <details><summary>Where do the sounds come from?</summary><p>They are worked out from physics. When oak hits steel, Koalistic uses the stiffness, size and ringing of both to make the knock, so there are no sound files to find. Music is written as notes in the game file, and you can add your own recordings too.</p></details>
   <details><summary>How does online play work?</summary><p>Say <code>players 4</code>, and each input belongs to a player. Every player's device runs the same game and only the button presses travel, with guesses that are corrected when the real presses arrive. Running <code>koalistic play</code> hosts the rooms, so one computer with the game on it is enough.</p></details>
   <details><summary>Can an AI agent write it?</summary><p>Yes, that is one of its main jobs. The whole language fits in one text file, <a href="llms.txt">llms.txt</a>. A built-in tool server lets agents check, fix, play, photograph, listen to and test a game without a screen, using the Model Context Protocol.</p></details>

@@ -148,6 +148,19 @@ test('serves a game and only the files it needs', async () => {
   }
 });
 
+test('finds the files beside a game that was named without a folder', async () => {
+  writeFileSync(join(folder, 'beside.wav'), 'sound');
+  const was = process.cwd();
+  process.chdir(folder);
+  try {
+    const server = await serve('tent.koala', { port: 0, host: '127.0.0.1' });
+    closers.push(server.close);
+    assert.equal((await get(new URL('/files/beside.wav', server.here))).status, 200);
+  } finally {
+    process.chdir(was);
+  }
+});
+
 /** The browser's side of a WebSocket, small enough for a test. */
 async function join_(port, first) {
   const socket = connect(port, '127.0.0.1');

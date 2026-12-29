@@ -65,32 +65,34 @@ function pine(seed, fine) {
   const r = dice(seed);
   const b = builder();
   const tall = r(9, 13);
-  const wide = tall * r(0.2, 0.27);
+  const wide = tall * r(0.21, 0.28);
   const lean = [r(-0.15, 0.15), r(-0.15, 0.15)];
   const middle = (y) => [lean[0] * (y / tall) ** 2, y, lean[1] * (y / tall) ** 2];
   b.tube([0, 0.03, 0.3, 0.65, 0.97].map((k) => [middle(tall * k - 0.3), 0.021 * tall * (1.12 - k) + (k === 0 ? 0.08 : 0)]), fine ? 8 : 4, (k) => k * k * 0.5);
-  const rings = fine ? 25 : 12;
+  const rings = fine ? 27 : 14;
   for (let k = 0; k < rings; k++) {
     const y0 = 0.09 + 0.89 * (k / (rings - 1)) ** 0.92;
     const reach = wide * (1 - y0) ** 0.8 * (k < 2 ? 0.8 : 1) + 0.2;
     const n = fine ? max(4, floor(9 - y0 * 4)) : max(3, floor(6 - y0 * 2.4));
     const turn = r(0, 6.3);
-    for (let i = 0; i < n; i++) {
-      const a = turn + (i / n) * 2 * PI + r(-0.28, 0.28);
+    const inner = floor(n * 0.6); // short boughs that fill the middle, so the trunk is hidden
+    for (let i = 0; i < n + inner; i++) {
+      const short = i >= n;
+      const a = turn + (short ? ((i - n + 0.5) / inner) * 2 * PI : (i / n) * 2 * PI) + r(-0.28, 0.28);
       const out = [cos(a), 0, sin(a)];
       const side = [-sin(a), 0, cos(a)];
-      const long = reach * r(0.72, 1.16);
+      const long = reach * r(0.72, 1.16) * (short ? 0.55 : 1);
       const from = middle(tall * (y0 + r(-0.02, 0.02)));
       const [lift, drop] = [0.02 + y0 * 0.8, 0.66 - y0 * 0.4 + r(-0.1, 0.12)];
-      const across = long * (fine ? 0.3 : 0.46) + 0.12;
-      const steps = fine ? 3 : 2;
+      const across = long * (fine ? 0.32 : 0.46) * (short ? 1.5 : 1) + 0.12;
+      const steps = fine && !short ? 3 : fine ? 2 : 1;
       let last = null;
       for (let s = 0; s <= steps; s++) {
         const t = s / steps;
         const p = along(along(from, out, long * t), [0, 1, 0], long * (lift * t - drop * t * t));
         const w = across * (0.62 + 0.38 * sin(PI * min(1, t + 0.18)));
         const flex = (0.15 + t) * (0.3 + y0);
-        const shade = 0.34 + 0.66 * t ** 0.8;
+        const shade = (short ? 0.3 : 0.36) + (short ? 0.4 : 0.64) * t ** 0.8;
         const row = [-1, 0, 1].map((e) => {
           const q = along(along(p, side, e * w), [0, 1, 0], -Math.abs(e) * w * 0.5);
           const dir = unit([out[0] * (0.35 + t * 0.5) + side[0] * e * 0.4, 0.55 + 0.25 * y0, out[2] * (0.35 + t * 0.5) + side[2] * e * 0.4]);
@@ -239,7 +241,7 @@ function stone(seed, detail) {
  * in for it at a distance.
  */
 export const PLANTS = {
-  pine: { color: '#39502c', bark: '#5b4a3b', reach: 2600, near: [34, 110], steep: 0.72, clear: 5, size: [0.55, 1.25], far: true, green: true, thin: 0.35, variants: [1, 2, 3].map((s) => () => [pine(s * 7, true), pine(s * 7, false)]) },
+  pine: { color: '#435c33', bark: '#5b4a3b', reach: 2600, near: [34, 110], steep: 0.72, clear: 5, size: [0.55, 1.25], far: true, green: true, thin: 0.35, variants: [1, 2, 3].map((s) => () => [pine(s * 7, true), pine(s * 7, false)]) },
   tree: { color: '#4d6130', bark: '#6b6156', reach: 1800, near: [34, 110], steep: 0.76, clear: 6, size: [0.65, 1.2], far: true, green: true, thin: 0.6, variants: [1, 2, 3].map((s) => () => [tree(s * 5, true), tree(s * 5, false)]) },
   bush: { color: '#5a6236', bark: '#5f5348', reach: 420, near: [14, 60], steep: 0.7, clear: 1.6, size: [0.6, 1.7], far: true, green: true, thin: 0.5, variants: [1, 2, 3].map((s) => () => [bush(s * 11, true), bush(s * 11, false)]) },
   tussock: { color: '#b79a55', bark: '#6b5a34', reach: 130, near: [6, 20, 55], steep: 0.62, clear: 0.7, size: [0.7, 1.5], far: false, green: true, thin: 0.45, variants: [1, 2, 3].map((s) => () => [tussock(s, 62, 3, 0.0065), tussock(s, 20, 2, 0.015), tussock(s, 9, 1, 0.032), tussock(s, 4, 1, 0.075)]) },

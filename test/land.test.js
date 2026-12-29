@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { look, open } from '../src/agent.js';
 import { compile, createSim } from '../src/index.js';
 import { endlessAt, landHeight, onRoad, readLand, survey, addSurvey, writeLand } from '../src/land.js';
 import { photograph } from '../src/photo.js';
@@ -193,4 +196,16 @@ test('scatter only spreads things it knows', () => {
   const game = (kind) => codes(`${DRIVE}view { scatter("${kind}", 5 m) }`);
   assert.deepEqual(game('pine'), []);
   assert.deepEqual(game('pines'), ['14 K101']);
+});
+
+test('the mountain drive can be photographed, with its models, on every core', async () => {
+  const folder = fileURLToPath(new URL('../examples', import.meta.url));
+  const game = open(readFileSync(new URL('../examples/tussock-pass.koala', import.meta.url), 'utf8'), { folder });
+  assert.ok(game.ok);
+  const { png } = await look(game, { at: 0.5, width: 64, height: 36, samples: 1 });
+  assert.equal(Buffer.from(png).subarray(1, 4).toString(), 'PNG');
+  // Glass lets light through, and only the bodywork takes a new colour.
+  const parts = Object.fromEntries(game.models.get('coupe.glb').parts.map((p) => [p.look.name, p.look]));
+  assert.ok(parts.glass.clear > 0.5 && parts.paint.clear === 0);
+  assert.ok(parts.paint.tinted && !parts.chrome.tinted && parts.paint.coat > 0);
 });

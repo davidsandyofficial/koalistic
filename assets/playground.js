@@ -25,12 +25,12 @@ $('begin').addEventListener('click', async () => {
   $('begin').disabled = true;
   $('begin').textContent = 'Starting…';
   try {
-    const { program } = compile(await sourceOf('outback-rally'));
+    const { program } = compile(await sourceOf('tussock-pass'));
     playground?.stop();
     playground = null;
     home.classList.add('live');
     $('begin').hidden = true;
-    front = await start($('front-game'), program, { links: [{ text: 'Play full screen', href: 'play.html?game=outback-rally' }] });
+    front = await start($('front-game'), program, { links: [{ text: 'Play full screen', href: 'play.html?game=tussock-pass' }] });
     home.scrollIntoView({ block: 'center', behavior: 'smooth' });
   } catch {
     home.classList.remove('live');

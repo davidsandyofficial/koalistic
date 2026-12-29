@@ -835,7 +835,7 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
       vista.select(eye, sidesOf(steady));
       if (scene.scatter.length && !grove) grove = createScatter(gl, kit, landBody.shape, { tier: level.tier, linear });
       reflectHills(eye, scene);
-      grove?.update(scene.scatter, eye, vista.base, sidesOf(steady), landBody.extra.snowline, vista.shareSurveys);
+      grove?.update(scene.scatter, eye, vista.base, sidesOf(steady), landBody.extra.snowline, scene.water ? scene.water.level : -1e6, vista.shareSurveys);
     }
 
     // Lights: the brightest and nearest first.

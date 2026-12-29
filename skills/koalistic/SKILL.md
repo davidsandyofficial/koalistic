@@ -27,6 +27,8 @@ Below, `koalistic` stands for `node koalistic/bin/koalistic.js`. If the koalisti
 6. Add `always` rules, `goal`s and `playtest`s. Run `koalistic test` and `koalistic explore`, and fix what the bots find.
 7. Hand it over with `koalistic play game.koala` (it prints an address for phones on the same network) or `koalistic build game.koala` (one web page).
 
+For driving, flying or exploring, use `landscape`: endless mountains, a road and forests from a few functions. `koalistic guide land` explains it.
+
 ## Mistakes to avoid
 
 - Forward is -z and up is +y. A body's position is its middle, so a 1 m box on the ground sits at y = 0.5 m.

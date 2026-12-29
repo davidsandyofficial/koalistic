@@ -690,7 +690,7 @@ export function createTracer(scene, materials, view, { width, height, texture = 
     if (part === 1) {
       const [bright, warm] = leafAt(D, A, B, C, hit.u, hit.v);
       const m = (warm / 255) * 0.55 + p.shade * 0.3;
-      S.color = look.base.map((v, k) => min(0.95, v * (bright / 150) * (1 + ([0.5, 0.05, -0.3][k]) * m) * (0.45 + 0.67 * shade) * own));
+      S.color = look.base.map((v, k) => min(0.95, v * (bright / 150) * (1 + ([0.5, 0.05, -0.3][k]) * m) * (0.45 + 0.67 * shade) * own * 1.35)); // a little extra for the light that comes through
       S.rough = 0.65;
     } else if (part === 2) {
       const t = min(1, max(0, at(7) / 0.75));
