@@ -301,7 +301,7 @@ export function cloudAt([x, y, z], cover, storm, drift, fine) {
   const full = cover + region * 0.9 * (1 - cover);
   const tall = mix(0.55, 1, clamp01(full + region));
   const shape = step(0, 0.07, h) * step(tall, tall * 0.35, h);
-  const d = clamp01((n * (0.62 + 0.38 * shape) - mix(0.72, 0.28, full)) * 3.6) * shape;
+  const d = clamp01((n * (0.62 + 0.38 * shape) - mix(0.72, 0.28, full) + 0.16 * storm) * 3.6) * shape;
   if (!fine || d <= 0) return d * 0.75;
   let e = step(0.18, 0.78, puff(1150, 0.7) * 0.5 + puff(390) * 0.3 + puff(125, 0.2) * 0.2);
   e = mix(1 - e, e, clamp01(h * 5));
@@ -316,4 +316,17 @@ export const cloudLayer = (storm) => [1350 - 650 * storm, 1500 + 1100 * storm];
 export const sunThrough = (cover, storm) => (1 - 0.82 * clamp01((cover - 0.55) / 0.45) ** 1.5) * (1 - 0.75 * storm);
 /** How fast the clouds go by, in metres a second. */
 export const cloudWind = (wind) => [6 + wind[0] * 1.6, 2 + wind[2] * 1.6];
-export const stormOf = ({ rain, snow }) => clamp01(Math.max(rain, snow * 0.6) * 1.15);
+/**
+ * Under thick weather no blue reaches the eye: the light has been through cloud, which has no colour.
+ * `gloom` greys the light of the clear sky, and `veil` is how much of the sky falling rain or snow leaves to be seen.
+ */
+export function gloom(v, storm) {
+  const even = 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+  const k = 0.94 * storm;
+  v[0] += (even * 0.96 - v[0]) * k;
+  v[1] += (even - v[1]) * k;
+  v[2] += (even * 1.07 - v[2]) * k;
+  return v;
+}
+export const veil = (storm, up) => Math.exp((-0.3 * storm) / Math.max(up, 0.03));
+export const stormOf = ({ rain, snow }) => clamp01(Math.max(rain, snow * 0.9) * 1.15);

@@ -3,10 +3,11 @@
 // lays the seal and spreads the trees. The car is our own design (see scripts/make-car.js).
 game "Tussock Pass" ship
 rate 60 Hz
-input { move: stick, cruise, view_, time_, radio }
+input { move: stick, cruise, view_, time_, weather, radio }
 
 enum Seat { Behind, Driver, Bonnet, Roadside, Above }
 enum Hour { Afternoon, Evening, Morning }
+enum Sky { Fair, Rain, Storm, Snow }
 
 const SEAL = 6.6 m
 const BASE = 2.42 m // between the axles
@@ -48,12 +49,20 @@ fn bend_at(z: m) -> 1/m {
   return abs(a - 2 * b + c) / (14 m * 14 m) / (1 + slope * slope)
 }
 
-world { wind = vec3(3.5 m/s, 0 m/s, 1.5 m/s) }
+world {
+  wind = vec3(3.5 m/s, 0 m/s, 1.5 m/s) * (1 + 1.6 * wetness * (if sky == Sky.Storm then 1 else 0.3))
+  rain = wetness
+  snow = whiteness
+}
 
 state {
   auto = true
   seat = Seat.Behind
   hour = Hour.Afternoon
+  sky = Sky.Fair
+  wetness = 0
+  whiteness = 0
+  wipe = 0
   music_on = false
   steering = 0 rad
   gear = 0
@@ -105,6 +114,7 @@ tick {
   if auto and length(move) > 0.3 { auto = false }
   if view_.pressed { seat = if seat == Seat.Behind then Seat.Driver else if seat == Seat.Driver then Seat.Bonnet else if seat == Seat.Bonnet then Seat.Roadside else if seat == Seat.Roadside then Seat.Above else Seat.Behind }
   if time_.pressed { hour = if hour == Hour.Afternoon then Hour.Evening else if hour == Hour.Evening then Hour.Morning else Hour.Afternoon }
+  if weather.pressed { sky = if sky == Sky.Fair then Sky.Rain else if sky == Sky.Rain then Sky.Storm else if sky == Sky.Storm then Sky.Snow else Sky.Fair }
   if radio.pressed { music_on = not music_on; if music_on { play(Radio) } else { stop(Radio) } }
 
   // The driver: a stick, or a careful chauffeur who looks down the road.
@@ -143,6 +153,15 @@ tick {
   upset = if upward(Car.facing).y < 0.35 or (auto and speed(Car) < 0.5 m/s) then upset + dt else 0 s
   if upset > 3 s { put_back() }
 
+  // Weather comes over the hills in a quarter of a minute, and goes the same way.
+  wetness = approach(wetness, if sky == Sky.Storm then 1 else if sky == Sky.Rain then 0.5 else 0, 0.08 1/s * dt)
+  whiteness = approach(whiteness, if sky == Sky.Snow then 0.85 else 0, 0.08 1/s * dt)
+  if wetness + whiteness > 0.05 or mod(wipe, 1) > 0.03 { wipe += dt * (0.55 + 0.5 * wetness) / 1 s }
+  if sky == Sky.Storm and wetness > 0.7 and random(0, 1) < dt / 6 s {
+    let spot = at + yaw(random(0, 2 * PI)) * vec3(0, 0, random(500 m, 2400 m))
+    lightning(vec3(spot.x, land_height(spot.x, spot.z), spot.z))
+  }
+
   // The sun glides to where the clock says it should be.
   sun_height = approach(sun_height, if hour == Hour.Afternoon then 31 deg else if hour == Hour.Evening then 9 deg else 17 deg, 7 deg/s * dt)
   sun_bearing = approach(sun_bearing, if hour == Hour.Afternoon then 296 deg else if hour == Hour.Evening then 322 deg else 118 deg, 40 deg/s * dt)
@@ -154,6 +173,26 @@ view {
   let paint = "#7c1f16"
   place(model("coupe.glb", 1.0554 m), steel, at + to * vec3(0, 0.17 m, 0), to, paint)
   for w in Wheel { place(model("wheel.glb", 0.6324 m), steel, w.position, w.facing * yaw(if mod(w.index, 2) == 0 then 0 deg else 180 deg)) }
+
+  // The steering wheel turns, and the needles show speed, revs, fuel and warmth.
+  place(model("steering.glb", 0.3586 m), steel, at + to * vec3(-0.3 m, 0.363 m, -0.108 m), to * turn(vec3(0, 0.42, 1), -steering * 9))
+  for i in 0..4 {
+    let share = if i == 0 then speed(Car) / 55 m/s else if i == 1 then revs / 7000 else if i == 2 then 0.7 else min(0.55, 0.2 + driven / 4000 m)
+    let way = to * pitch(-6.8 deg) * roll((130 deg - 260 deg * clamp(share, 0, 1)))
+    let dial = at + to * vec3((i * 0.105 - 0.46) * 1 m + (if i > 1 then 0.02 m else 0 m), 0.298 m, -0.2805 m)
+    place(box(0.0028 m, 0.034 m, 0.0014 m), plastic, dial + way * vec3(0 m, 0.0125 m, 0.0112 m), way, "#ff7a2a")
+    place(cylinder(0.005 m, 0.003 m), plastic, dial + way * vec3(0 m, 0 m, 0.0112 m), way * pitch(90 deg), "#1a1a1c")
+  }
+  // The wipers pivot at the foot of the windscreen and sweep across the glass.
+  let glass = normalize(vec3(0, 0.813, -0.582))
+  let sweep = to * turn(glass, 50 deg - 50 deg * cos(wipe * 360 deg))
+  for i in 0..2 {
+    let foot = at + to * (vec3(0.32 m - i * 0.4 m, 0.307 m + i * 0.021 m, -0.5875 m) + glass * 0.016 m)
+    place(box(0.36 m, 0.012 m, 0.008 m), plastic, foot + sweep * vec3(-0.19 m, 0 m, 0 m), sweep * pitch(-35.6 deg), "#101012")
+  }
+  if wetness > 0.1 and speed(Car) > 4 m/s {
+    for w in Wheel { spray(w.position - upward(to) * 0.24 m, wetness * min(1.6, speed(Car) / 16 m/s)) }
+  }
 
   if seat == Seat.Behind { chase(Car, 6.4 m, 1.75 m); lens(34 mm) }
   if seat == Seat.Driver { camera(at + to * vec3(-0.3 m, 0.5 m, 0.42 m), at + to * vec3(-0.24 m, 0.34 m, -8 m)); lens(26 mm); aperture(16) }
@@ -189,7 +228,7 @@ view {
       }
     }
   }
-  if sun_height < 15 deg {
+  if sun_height < 15 deg or wetness + whiteness > 0.35 {
     for k in 0..2 { spot(at + to * vec3((k * 2 - 1) * 0.57 m, 0.05 m, -2.2 m), to * vec3((k * 2 - 1) * 0.03, -0.07, -1), 42 deg, 1400 lm, 3200 K) }
   }
   hear(Motor, at, revs / 1000, 0.2 + 0.32 * max(0, gas) + revs / 26000)
@@ -229,6 +268,15 @@ playtest "a push on the stick takes the wheel, and it pulls away" {
   hold move = vec2(0, 1) for 4 s
   expect not auto
   expect speed(Car) > 12 m/s
+}
+playtest "it still gets along in a storm" {
+  hold weather for 0.1 s
+  run 0.2 s
+  hold weather for 0.1 s
+  run 30 s
+  expect wetness > 0.9
+  expect abs(Car.position.x - road(Car.position.z).x - 1.65 m) < 1.6 m
+  expect driven > 300 m
 }
 playtest "the brakes stop it" {
   hold move = vec2(0, 1) for 4 s

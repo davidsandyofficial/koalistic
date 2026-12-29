@@ -14,7 +14,7 @@ export function readScene(program, state, held, before, me = 0) {
   const scene = {
     camera: null, lens: 0.035, aperture: 8, focus: null, exposure: 0,
     sun: { height: 0.75, bearing: 2.4 }, haze: 1.5, clouds: 0.25, fog: null,
-    lamps: [], pieces: [], poses: [], tags: [], smoke: [], fire: [], sparks: [], hear: [], bodies: [], cloths: [], scatter: [], water: null, wind: [0, 0, 0], rain: 0, snow: 0,
+    lamps: [], pieces: [], poses: [], tags: [], smoke: [], fire: [], sparks: [], spray: [], hear: [], bodies: [], cloths: [], scatter: [], water: null, wind: [0, 0, 0], rain: 0, snow: 0,
     time: state.t / program.rate,
   };
   const { world } = state;
@@ -57,6 +57,7 @@ export function readScene(program, state, held, before, me = 0) {
       smoke: list('smoke', (at, amount) => ({ at, amount })),
       fire: list('fire', (at, size) => ({ at, size })),
       sparks: list('sparks', (at, amount) => ({ at, amount })),
+      spray: list('spray', (at, amount) => ({ at, amount })),
       hear: list('hear', (sound, at, pitch = 1, volume = 1) => ({ sound, at, pitch, volume })),
     }, me);
   }

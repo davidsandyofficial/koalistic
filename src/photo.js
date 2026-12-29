@@ -55,5 +55,5 @@ export async function photograph(whole, find, { width = 640, height = 360, sampl
       worker.on('error', fail);
     })));
   }
-  return encodePng(width, height, develop(clean(total, width, height, samples), width, height, scene.exposure));
+  return encodePng(width, height, develop(clean(total, width, height, samples), width, height, scene.exposure + 0.8 * scene.snow));
 }

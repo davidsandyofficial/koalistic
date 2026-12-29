@@ -5,7 +5,7 @@
 
 import { layOf, makeMesh } from './mesh.js';
 import { originOf } from './scene.js';
-import { CLOUD_SKY, CLOUD_SUN, cloudAt, cloudLayer, cloudWind, mainLight, makeSky, puffAt, skyAt, stormOf, sunThrough, warmth } from './sky.js';
+import { CLOUD_SKY, CLOUD_SUN, cloudAt, cloudLayer, cloudWind, gloom, mainLight, makeSky, puffAt, skyAt, stormOf, sunThrough, veil, warmth } from './sky.js';
 import { growPattern } from './textures.js';
 import { waveAt } from './water.js';
 
@@ -497,9 +497,9 @@ export function createTracer(scene, materials, view, { width, height, texture = 
   const toSun = main.direction;
   const [DW, DH] = [320, 160];
   const drift = cloudWind(scene.wind).map((v) => v * scene.time);
-  const above = skyAt(sky, bearing, [0, 1, 0], [0, 0, 0]).slice();
-  const aside = skyAt(sky, bearing, unit([toSun[0], 0.3, toSun[2]]), [0, 0, 0]).slice();
-  const below = skyAt(sky, bearing, [0, -1, 0], [0, 0, 0]).slice();
+  const above = gloom(skyAt(sky, bearing, [0, 1, 0], [0, 0, 0]).slice(), storm);
+  const aside = gloom(skyAt(sky, bearing, unit([toSun[0], 0.3, toSun[2]]), [0, 0, 0]).slice(), storm);
+  const below = gloom(skyAt(sky, bearing, [0, -1, 0], [0, 0, 0]).slice(), storm);
   const between01 = (a, b, v) => {
     const t = min(1, max(0, (v - a) / (b - a)));
     return t * t * (3 - 2 * t);
@@ -509,7 +509,7 @@ export function createTracer(scene, materials, view, { width, height, texture = 
 
   /** Clear sky and clouds in one direction. */
   function skyWithClouds(v, steps, start, out) {
-    const L = skyAt(sky, bearing, v, [0, 0, 0]);
+    const L = gloom(skyAt(sky, bearing, v, [0, 0, 0]), storm);
     let through = 1;
     const c3 = [0, 0, 0];
     const cover = scene.clouds;
@@ -560,6 +560,12 @@ export function createTracer(scene, materials, view, { width, height, texture = 
       through *= 1 - ice * 0.7;
     }
     for (let n = 0; n < 3; n++) out[n] = L[n] * through + c3[n];
+    // Falling rain and snow hide the far sky, just as they hide the far hills.
+    if (storm > 0.001 && v[1] > -0.02) {
+      const far = gloom(skyAt(sky, bearing, unit([v[0], 0.03, v[2]]), [0, 0, 0]), storm);
+      const seen = veil(storm, v[1]);
+      for (let n = 0; n < 3; n++) out[n] = far[n] + (out[n] - far[n]) * seen;
+    }
     out[3] = through;
     return out;
   }

@@ -101,6 +101,7 @@ export const NEW_FUNCTIONS = [
   fn('view', 'smoke', ['at: vec3 m', 'amount: num'], 'nothing', 'smoke from a point while it is called'),
   fn('view', 'fire', ['at: vec3 m', 'size: m'], 'nothing', 'a flame with light and smoke'),
   fn('view', 'sparks', ['at: vec3 m', 'amount: num'], 'nothing', 'glowing sparks'),
+  fn('view', 'spray', ['at: vec3 m', 'amount: num'], 'nothing', 'water thrown up, such as behind a wheel on a wet road'),
   fn('view', 'hear', ['sound: sound', 'at: vec3 m', 'pitch?: num', 'volume?: num'], 'nothing', 'a looping sound that lasts while it is called, such as an engine'),
   // --- words on the screen
   fn('hud', 'stat', ['name: words', '...'], 'nothing', 'a small readout in the corner'),

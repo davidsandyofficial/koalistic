@@ -68,7 +68,7 @@ float cover(vec3 p, bool fine) {
   float full = uSkyNow.x + region * 0.9 * (1.0 - uSkyNow.x);
   float tall = mix(0.55, 1.0, clamp(full + region, 0.0, 1.0)); // only thick clouds tower
   float shape = smoothstep(0.0, 0.07, h) * smoothstep(tall, tall * 0.35, h);
-  float d = n * (0.62 + 0.38 * shape) - mix(0.72, 0.28, full);
+  float d = n * (0.62 + 0.38 * shape) - mix(0.72, 0.28, full) + 0.16 * uSkyNow.y;
   d = clamp(d * 3.6, 0.0, 1.0) * shape;
   if (!fine || d <= 0.0) return d * 0.75;
   // Billows on billows: each size of lump eats into the one before.
@@ -86,9 +86,11 @@ out vec4 color;
 uniform vec3 uSunDir, uSunColor;
 ${SKY}${CLOUDS}
 float phase(float c, float g) { return (1.0 - g * g) / (4.0 * PI * pow(1.0 + g * g - 2.0 * g * c, 1.5)); }
+// Light that has come through thick weather has no colour (see gloom in sky.js).
+vec3 gloom(vec3 v) { return mix(v, dot(v, vec3(0.2126, 0.7152, 0.0722)) * vec3(0.96, 1.0, 1.07), 0.94 * uSkyNow.y); }
 void main() {
   vec3 d = domeDir(vUV);
-  vec3 sky = clearSky(d);
+  vec3 sky = gloom(clearSky(d));
   float through = 1.0;
   vec3 light = vec3(0.0);
   if (uSkyNow.x > 0.01 && d.y > 0.012) {
@@ -100,8 +102,8 @@ void main() {
     const int N = 56;
     float len = (t1 - t0) / float(N);
     float c = dot(d, uSunDir);
-    vec3 above = clearSky(vec3(0.0, 1.0, 0.0)) * 1.2 + clearSky(normalize(vec3(uSunDir.x, 0.3, uSunDir.z))) * 0.35;
-    vec3 below = clearSky(vec3(0.0, -1.0, 0.0));
+    vec3 above = gloom(clearSky(vec3(0.0, 1.0, 0.0)) * 1.2 + clearSky(normalize(vec3(uSunDir.x, 0.3, uSunDir.z))) * 0.35);
+    vec3 below = gloom(clearSky(vec3(0.0, -1.0, 0.0)));
     float start = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
     float mean = 0.0, weight = 0.0;
     float thick = mix(0.028, 0.05, uSkyNow.y);
@@ -134,7 +136,10 @@ void main() {
     vec3 pale = (uSunColor * (phase(c, 0.7) + 0.06) * 0.9 + above * 0.3) * ice;
     light += through * pale; through *= 1.0 - ice * 0.7;
   }
-  color = vec4(sky * through + light, through);
+  vec3 seen = sky * through + light;
+  // Falling rain and snow hide the far sky, just as they hide the far hills.
+  if (uSkyNow.y > 0.001 && d.y > -0.02) seen = mix(gloom(clearSky(normalize(vec3(d.x, 0.03, d.z)))), seen, exp(-0.3 * uSkyNow.y / max(d.y, 0.03)));
+  color = vec4(seen, through);
 }`;
 
 /** Blurs the dome by the shape of a rough reflection, one level of roughness at a time. */
@@ -655,7 +660,11 @@ void weather(inout Surface s, vec3 p, vec3 lie_, float jitter) {
   float up = lie_.y, open = 1.0, far = distance(uEyeAt, p);
   if (uSkyHidden > 0.5) {
     vec3 c = (uShadowView[4] * vec4(p + lie_ * 0.05 + vec3(0.0, 0.08, 0.0), 1.0)).xyz * 0.5 + 0.5;
-    if (all(lessThan(abs(c.xy - 0.5), vec2(0.49))) && c.z < 1.0) { open = 0.0; for (int i = 0; i < 4; i++) open += texture(uShadow, vec4(c.xy + disk(i, 4, jitter * 6.28) * 0.006, 4.0, c.z)) * 0.25; }
+    if (all(lessThan(abs(c.xy - 0.5), vec2(0.49))) && c.z < 1.0) { 
+      open = 0.0;
+      for (int i = 0; i < 4; i++) open += texture(uShadow, vec4(c.xy + disk(i, 4, jitter * 6.28) * 0.006, 4.0, c.z)) * 0.25;
+      if (uSkyHidden > 1.5) { vec3 g = (uShadowView[4] * vec4(p + vec3(0.0, 0.012, 0.0), 1.0)).xyz * 0.5 + 0.5; open *= texture(uShadow, vec4(g.xy, 5.0, g.z)); }
+    }
   }
   if (uWeather.z > 0.0) {
     float lies = smoothstep(0.3, 0.7, up + (value2(p.xz * 1.3) - 0.5) * 0.3 - (1.0 - min(1.0, uWeather.z * 1.4)) * 0.75) * open;
@@ -1573,7 +1582,7 @@ void main() {
   vThere = min(1.0, wide / drawn) * smoothstep(0.35, 1.2, far) * smoothstep(box.x * 0.5, box.x * 0.34, max(abs(to.x), abs(to.z))) * step(id, uRain.w * uRain.x);
   if (uSkyHidden > 0.5) {
     vec3 c = (uShadowView[4] * vec4(at, 1.0)).xyz * 0.5 + 0.5;
-    if (all(lessThan(abs(c.xy - 0.5), vec2(0.49))) && c.z < 1.0) vThere *= texture(uShadow, vec4(c.xy, 4.0, c.z));
+    if (all(lessThan(abs(c.xy - 0.5), vec2(0.49))) && c.z < 1.0) vThere *= texture(uShadow, vec4(c.xy, 4.0, c.z)) * (uSkyHidden > 1.5 ? texture(uShadow, vec4(c.xy, 5.0, c.z)) : 1.0);
   }
   vUV = corner * 2.0 - 1.0;
   gl_Position = vThere < 0.004 ? vec4(2.0, 2.0, 2.0, 1.0) : uView * vec4(at + side * vUV.x + top * vUV.y, 1.0);

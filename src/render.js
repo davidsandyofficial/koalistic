@@ -271,8 +271,8 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
       shadows.to.forEach((f) => gl.deleteFramebuffer(f));
     }
     const S = level.shadow;
-    const t = texture(S, S, G.DEPTH_COMPONENT24, { target: G.TEXTURE_2D_ARRAY, layers: 5, filter: G.NEAREST });
-    const to = [0, 1, 2, 3, 4].map((i) => {
+    const t = texture(S, S, G.DEPTH_COMPONENT24, { target: G.TEXTURE_2D_ARRAY, layers: 6, filter: G.NEAREST });
+    const to = [0, 1, 2, 3, 4, 5].map((i) => {
       const f = gl.createFramebuffer();
       gl.bindFramebuffer(G.FRAMEBUFFER, f);
       gl.framebufferTextureLayer(G.FRAMEBUFFER, G.DEPTH_ATTACHMENT, t, 0, i);
@@ -768,7 +768,7 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
   let wetness = -1;
   let lying = -1; // snow
   const RAIN_MOST = [2600, 5200, 9000];
-  function drawRain(scene, view, eye, S, roofs, s) {
+  function drawRain(scene, view, eye, S, sheltered, s) {
     use('rain');
     const white = scene.snow > scene.rain;
     set('uView', view);
@@ -776,7 +776,7 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
     set('uFall', [scene.wind[0] * 0.8, white ? -1.3 : -8.6, scene.wind[2] * 0.8]);
     set('uRain', [Math.max(scene.rain, scene.snow), white ? 1 : 0, scene.time % 4096, RAIN_MOST[level.tier]]);
     set('uScreen', [s.w, s.h]);
-    set('uSkyHidden', roofs ? 1 : 0);
+    set('uSkyHidden', sheltered);
     set('uShadowView', S.flatMap((m) => [...m]));
     set('uFlash', flash);
     bind('uShadow', shadows.t, G.TEXTURE_2D_ARRAY, compare);
@@ -906,6 +906,7 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
       steady(`g${i}`, 7, () => emit({ kind: 0, at: [f.at[0], f.at[1] + f.size * 0.9, f.at[2]], v: [r() * 0.2, 1.1, r() * 0.2], life: 3.5, size: f.size * 0.3, grow: 0.4, hue: [0.12, 0.12, 0.12, 0.2], rise: 0.5, drag: 0.4 }));
     });
     scene.sparks.forEach((s, i) => steady(`k${i}`, Math.min(300, 60 * s.amount), () => emit({ kind: 2, at: s.at, v: [r() * 5, Math.random() * 4, r() * 5], life: 0.3 + Math.random() * 0.6, size: 0.008, hue: [1, 0.6, 0.25, 1], bright: 60, fall: 9.8, drag: 0.3 })));
+    scene.spray.forEach((s, i) => steady(`w${i}`, Math.min(90, 46 * s.amount), () => emit({ kind: 0, at: s.at.map((v) => v + r() * 0.16), v: [r() * 1.4, some(0.3, 1.5) * Math.sqrt(s.amount), r() * 1.4], life: some(0.5, 1.3), size: some(0.05, 0.13), grow: 0.75, hue: [0.62, 0.66, 0.7, 0.16], drag: 1.6, fall: 0.8 })));
     let n = 0;
     for (const p of puffs) {
       p.age += dt / p.life;
@@ -949,7 +950,7 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
     const put = (list) => list.map((x) => ({ ...x, position: at(x.position) }));
     return {
       ...scene,
-      bodies: put(scene.bodies), pieces: put(scene.pieces), lamps: all(scene.lamps), fire: all(scene.fire), smoke: all(scene.smoke), sparks: all(scene.sparks),
+      bodies: put(scene.bodies), pieces: put(scene.pieces), lamps: all(scene.lamps), fire: all(scene.fire), smoke: all(scene.smoke), sparks: all(scene.sparks), spray: all(scene.spray),
       cloths: scene.cloths.map((c) => ({ ...c, points: c.points.map((v, i) => v - by[i % 3]) })),
       water: scene.water && { ...scene.water, level: scene.water.level - by[1], waves: scene.water.waves.map((q) => ({ ...q, shift: q.shift + q.kx * by[0] + q.kz * by[2] })) },
     };
@@ -1085,8 +1086,17 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
       fill(3, times([t, 0, 0, 0, 0, t, 0, 0, 0, 0, -1.002, -1, 0, 0, -0.1002, 0], lookAt(l.at, l.at.map((v, a) => v + unit(l.direction)[a]))));
     } else S[3] = S[2];
     const roofs = groups.some((g) => g.kind !== 1 && g.mesh.parts.some((p) => cast(g, p)));
-    if (roofs) fill(4, sunMatrix(eye.map((v, a) => v + f[a] * 12), 48, [0.0001, 1, 0]));
+    // Glass lets the light of the sky in, but keeps the rain and the snow out.
+    const panes = scene.rain + scene.snow + wetness + lying > 0.002 && groups.some((g) => g.mesh.parts.some((p) => isGlass(g, p)));
+    const sheltered = panes ? 2 : roofs ? 1 : 0;
+    if (roofs || panes) fill(4, sunMatrix(eye.map((v, a) => v + f[a] * 12), 48, [0.0001, 1, 0]));
     else S[4] = S[2];
+    if (panes) {
+      onto(shadows.to[5], shadows.size, shadows.size);
+      gl.clear(G.DEPTH_BUFFER_BIT);
+      set('uView', S[4]);
+      solids(null, (g, part) => isGlass(g, part));
+    }
     gl.disable(G.POLYGON_OFFSET_FILL);
     gl.enable(G.CULL_FACE);
 
@@ -1183,7 +1193,7 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
       bind('uNormals', s.normals);
       bind('uBefore', s.past[frame % 2]);
       set('uHasBefore', past ? 1 : 0);
-      set('uSkyHidden', roofs ? 1 : 0);
+      set('uSkyHidden', sheltered);
       set('uScreen', [w, h]);
       set('uAir', airy);
       set('uWeather', [wetness, scene.rain, lying, scene.time % 1000]);
@@ -1278,7 +1288,7 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
     }
     if (puffs.length) drawPuffs(scene, lit, eye, looking);
     if (bolt && flash[0] + flash[1] > 0) drawBolt(view, eye, s);
-    if (scene.rain > 0.01 || scene.snow > 0.01) drawRain(scene, view, eye, S, roofs, s);
+    if (scene.rain > 0.01 || scene.snow > 0.01) drawRain(scene, view, eye, S, sheltered, s);
     gl.disable(G.BLEND);
     gl.disable(G.DEPTH_TEST);
     gl.disable(G.CULL_FACE);
@@ -1351,7 +1361,7 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
     bind('uBloom', s.bloom[0]?.t ?? last);
     bind('uMeter', meter[ago]);
     set('uTexel', [1 / w, 1 / h]);
-    set('uStops', scene.exposure);
+    set('uStops', scene.exposure + 0.8 * lying); // cameras make snow grey unless they are told
     set('uFrame', frame);
     set('uGrainy', 0.018);
     set('uFixed', fixedExposure);

@@ -69,6 +69,25 @@ test('there is cloud where the sky is full and none where it is clear', () => {
   assert.ok(share(0.5, 0) > share(0.25, 0));
 });
 
+test('a storm is grey down to the horizon, with no blue left showing under it', () => {
+  const blue = (rain) => {
+    const program = build(`game "Sky" sketch
+rate 60 Hz
+world { rain = ${rain} }
+body Floor { shape = ground(); material = grass; fixed = true }
+tick {}
+view { camera(vec3(0 m, 2 m, 0 m), vec3(0 m, 3.6 m, -(10 m))); sun(40 deg, 60 deg); clouds(0.1) }`);
+    const scene = createSim(program).scene();
+    const rows = createTracer(scene, materialsOf(scene, materialFinder(program)), cameraOf(scene), { width: 24, height: 12 }).rows(0, 12, 2);
+    let [cold, warm] = [0, 0];
+    for (let i = 0; i < rows.length; i += 10) [cold, warm] = [cold + rows[i + 2], warm + rows[i]];
+    return cold / warm;
+  };
+  const [fair, storm] = [blue(0), blue(1)];
+  assert.ok(fair > 1.3, `fair ${fair}`);
+  assert.ok(storm > 0.9 && storm < 1.2, `storm ${storm}`);
+});
+
 test('lightning is an event with a place, and thunder is deeper from far away', () => {
   const sim = createSim(build(`game "Bolt" sketch
 rate 60 Hz

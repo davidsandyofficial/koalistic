@@ -467,9 +467,11 @@ for (const [z, way, y] of [[-2.6, 1, 0.5]]) {
 }
 for (const x of [0.32, 0.4]) spin('chrome', [x, 0.235, -2.06], [0, 0, -1], [[0.019, -0.35], [0.021, 0], [0.024, 0.012], [0.021, 0.016], [0.018, 0.008], [0.018, -0.1]], 16);
 for (const s of [-1, 1]) {
-  const root = add(touch([s * 0.2 - 0.12, 1.6, 0.6], [0, -1, 0]), [0, 0.012, 0]);
-  const tip = add(touch([s * 0.2 + 0.2, 1.6, 0.5], [0, -1, 0]), [0, 0.012, 0]);
-  pipe('dark', [root, add(add(root, tip), [0, 0.02, 0]).map((v) => v / 2 + 0.0), tip], 0.004, { sides: 5 });
+  // The wipers sweep, so the game draws them. This prints where they turn, and the way the glass faces.
+  const spot = (x, z) => touch([x, 1.6, z], [0, -1, 0]);
+  const root = spot(s * 0.2 - 0.12, 0.6);
+  const sub = (a, b) => add(a, b, -1);
+  console.log('wiper', root, unit(cross(sub(spot(s * 0.2 + 0.1, 0.5), spot(s * 0.2 + 0.1, 0.42)), sub(spot(s * 0.2 + 0.2, 0.46), spot(s * 0.2, 0.46)))));
 }
 
 // Inside: floor, dashboard, seats and a wheel.
@@ -490,22 +492,36 @@ for (const s of [-1, 1]) {
   };
   solid('leather', seat, [s * 0.3 - 0.25, 0.54, -0.86], [s * 0.3 + 0.25, 1.14, 0.04], 0.03);
 }
-{
-  const [middle, tilt] = [[0.3, 0.9, 0.12], unit([0, 0.42, -1])];
+const [HUB, TILT] = [[0.3, 0.9, 0.12], unit([0, 0.42, -1])];
+pipe('dark', [add(HUB, TILT, -0.022), add(HUB, TILT, -0.4)], 0.018, { sides: 8 }); // the column stays when the wheel turns
+function steeringWheel(middle) {
+  const tilt = TILT;
   const a = [1, 0, 0];
   const b = cross(tilt, a);
   pipe('wood', along(0, 35, 35, (i) => add(add(middle, a, cos((i / 36) * 2 * PI) * 0.182), b, sin((i / 36) * 2 * PI) * 0.182)), 0.0115, { sides: 8, closed: true });
   for (const t of [0.5, 2.64, 4.71]) pipe('chrome', [add(middle, tilt, -0.02), add(add(middle, a, cos(t) * 0.178), b, sin(t) * 0.178)], 0.0065, { sides: 6 });
-  spin('dark', middle, tilt, [[0.0001, 0.014], [0.03, 0.01], [0.036, -0.004], [0.03, -0.02]], 18);
-  pipe('dark', [middle, add(middle, tilt, -0.4)], 0.018, { sides: 8 });
+  spin('dark', middle, tilt, [[0.0001, 0.014], [0.03, 0.01], [0.036, -0.004], [0.03, -0.02], [0.0001, -0.022]], 18);
 }
 for (let i = 0; i < 4; i++) {
   const at = [0.46 - i * 0.105 - (i > 1 ? 0.02 : 0), 0.835, 0.293];
   const way = unit([0, 0.12, -1]);
   spin('chrome', at, way, [[0.043, 0], [0.046, 0.012], [0.041, 0.014]], 24);
   spin('dark', at, way, [[0.0001, 0.008], [0.042, 0.008]], 24);
+  // Marks round the edge. The needles are drawn by the game, so that they can move.
+  const up = unit(cross(way, [-1, 0, 0]));
+  for (let k = 0; k <= 10; k++) {
+    const t = ((k - 5) * 26 * PI) / 180;
+    const out = add([0, 0, 0].map((_, n) => up[n] * cos(t)), [-1, 0, 0], sin(t)); // the driver's right is -x here
+    const from = add(add(at, way, 0.0086), out, k % 5 ? 0.0325 : 0.029);
+    pipe('plate', [from, add(from, out, k % 5 ? 0.005 : 0.0085)], k % 5 ? 0.0007 : 0.0011, { sides: 4 });
+  }
 }
 writeModel('coupe.glb');
+
+// --- the steering wheel, on its own so that it can turn ------------------------------------------------------
+parts.clear();
+steeringWheel([0, 0, 0]);
+writeModel('steering.glb');
 
 // --- a wheel, on its own so that games can turn it ----------------------------------------------------------
 parts.clear();
