@@ -123,8 +123,9 @@ footer { padding-block: 1.5rem 2.5rem; color: var(--soft); font-size: 0.95rem; }
 .guide h1 { max-width: none; margin: 1rem 0; font-size: clamp(2rem, 6vw, 3rem); }
 .guide h2 { margin-top: 2.75rem; scroll-margin-top: 1rem; }
 .guide h3 { margin-top: 1.5rem; }
-.guide .toc { columns: 2; padding: 1rem 1rem 1rem 2.2rem; background: var(--card); border: 1px solid var(--edge); border-radius: 12px; margin-top: 1.5rem; }
-.toc a { display: inline-block; padding-block: 0.2rem; }
+.guide .toc { columns: 2; list-style: none; padding: 1rem; background: var(--card); border: 1px solid var(--edge); border-radius: 12px; margin-top: 1.5rem; }
+.toc li { break-inside: avoid; }
+.toc a { display: block; padding-block: 0.2rem; }
 
 /* The picture at the top turns into the game */
 .front { position: relative; border-radius: 18px; overflow: hidden; background: #0d1512; }

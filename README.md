@@ -6,7 +6,7 @@
 
 [![Tests](https://github.com/davidsandyofficial/koalistic/actions/workflows/test.yml/badge.svg)](https://github.com/davidsandyofficial/koalistic/actions/workflows/test.yml)
 
-![A teal car leans into a turn on red dirt, about to drive under a yellow gate](assets/pictures/hero.webp)
+![A teal car leans into a turn on red dirt, with a gum tree behind it](assets/pictures/hero.webp)
 
 That's [Outback Rally](https://davidsandyofficial.github.io/koalistic/play.html?game=outback-rally), about 200 lines of Koalistic, in the built-in photo mode. Here is a smaller game, and it's complete:
 

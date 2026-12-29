@@ -92,14 +92,18 @@ test('answers protocol mistakes with protocol errors and tool mistakes with resu
 test('stays inside its folder', async () => {
   const outside = mkdtempSync(join(tmpdir(), 'koalistic-outside-'));
   writeFileSync(join(outside, 'secret.koala'), DROP);
-  symlinkSync(join(outside, 'secret.koala'), join(root, 'link.koala'));
-  for (const file of ['../secret.koala', join(outside, 'secret.koala'), 'link.koala']) {
+  const files = ['../secret.koala', join(outside, 'secret.koala')];
+  try {
+    symlinkSync(join(outside, 'secret.koala'), join(root, 'link.koala'));
+    files.push('link.koala');
+  } catch { /* Windows only allows links for administrators */ }
+  for (const file of files) {
     const r = await use('check', { file });
     assert.match(r.content[0].text, /outside the folder/, file);
   }
   writeFileSync(join(root, 'drop.koala'), DROP);
   assert.match((await use('build', { file: 'drop.koala', out: '../evil.html' })).content[0].text, /outside the folder/);
-  rmSync(join(root, 'link.koala'));
+  rmSync(join(root, 'link.koala'), { force: true });
   rmSync(outside, { recursive: true });
 });
 

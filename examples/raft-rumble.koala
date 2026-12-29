@@ -74,8 +74,8 @@ tick {
         play_at(Whoosh, p.position)
       }
     }
-    // In the water: whoever is still dry gets a point for each swimmer.
-    if p.away == 0 s and p.position.y < 0.1 m and max(abs(p.position.x - Raft.position.x), abs(p.position.z - Raft.position.z)) > 4.2 m {
+    // Off the raft: whoever is still dry gets a point for each swimmer.
+    if p.away == 0 s and p.position.y < 0.6 m and max(abs(p.position.x - Raft.position.x), abs(p.position.z - Raft.position.z)) > 4.2 m {
       p.away = 1.4 s
       play_at(Splash, p.position)
       if phase == Phase.Fighting {
@@ -109,6 +109,7 @@ sound Whoosh { hiss(900 Hz, 0.25 s, 0.5) }
 sound Splash { hiss(500 Hz, 0.5 s, 0.9); hiss(2400 Hz, 0.35 s, 0.4) }
 
 always "the raft stays at the surface" { abs(Raft.position.y) < 1.5 m }
+always "nobody drifts out to sea" { all p in Player: p.away > 0 s or length(vec2(p.position.x, p.position.z)) < 12 m }
 always "scores stay fair" { all p in Player: p.score >= 0 and p.score <= POINTS + 2 }
 goal "someone falls in" { any p in Player: p.away > 0 s }
 goal "someone wins" { phase == Phase.Over }
