@@ -4,6 +4,7 @@
 // from the same few rules. It is also the yardstick the real-time renderer is measured against.
 
 import { makeMesh, longest } from './mesh.js';
+import { originOf } from './scene.js';
 import { cloudBlock, mainLight, makeSky, puffAt, skyAt, warmth } from './sky.js';
 import { growPattern } from './textures.js';
 import { waveAt } from './water.js';
@@ -93,12 +94,6 @@ export function createTracer(scene, materials, view, { width, height, texture = 
     }
   };
   const painted = (part, look) => (looks[look].painted ? look : looks.push({ ...looks[look], base: part.look.color, m: { ...looks[look].m, rough: part.look.rough, metal: part.look.metal > 0.5, clear: 0, pattern: 'smooth', soft: 0 }, glow: part.look.glow, image: part.look.pixels ?? null }) - 1);
-  const originOf = (b) => {
-    const c = b.centre;
-    if (!c || (b.shape.kind !== 'compound' && b.shape.kind !== 'model')) return b.position;
-    const R = rows(b.facing);
-    return [0, 1, 2].map((r) => b.position[r] - R[r * 3] * c[0] - R[r * 3 + 1] * c[1] - R[r * 3 + 2] * c[2]);
-  };
   for (const b of scene.bodies) addShape(b.shape, originOf(b), b.facing, lookFor(b.material, b.color, b.shape.kind === 'terrain' || b.shape.kind === 'ground' ? { land: true } : {}), b.id);
   scene.pieces.forEach((p, i) => addShape(p.shape, originOf(p), p.facing, lookFor(p.material, p.color), 100 + i, p.stretch));
   for (const c of scene.cloths) {

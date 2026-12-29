@@ -26,6 +26,7 @@ const STYLE = `
 .k-bar i::after { content: ""; display: block; height: 100%; width: calc(var(--share) * 100%); background: var(--paint, #ffd166); border-radius: 6px; }
 .k-message { position: absolute; left: 5%; right: 5%; top: 24%; text-align: center; font-size: clamp(28px, 8vmin, 60px); font-weight: 850; line-height: 1.08; text-wrap: balance; }
 .k-hint { position: absolute; left: 8%; right: 8%; bottom: 23%; text-align: center; font-size: 17px; text-wrap: balance; }
+.koala.k-desk .k-hint { bottom: 6%; }
 .k-cross { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 2px rgb(0 0 0 / .4); }
 .k-tag { position: absolute; left: 0; top: 0; font-size: 14px; white-space: nowrap; will-change: transform; }
 .k-top { position: absolute; top: max(10px, env(safe-area-inset-top)); right: max(10px, env(safe-area-inset-right)); display: flex; gap: 8px; }
@@ -115,7 +116,7 @@ export function playGame(home, program, { models, loadFile, connect, seed, quali
   const store = `koalistic/${program.name}`;
   const settings = { sound: true, quality: 'auto', ...memory.read(`${store}/settings`) };
   if (quiet) settings.sound = false;
-  const root = el('div', { className: 'koala', tabIndex: 0, ariaLabel: program.name });
+  const root = el('div', { className: touch ? 'koala' : 'koala k-desk', tabIndex: 0, ariaLabel: program.name });
   if (!document.getElementById('koala-style')) document.head.append(el('style', { id: 'koala-style', textContent: STYLE }));
   let canvas = el('canvas', { role: 'img', ariaLabel: `${program.name}, the game` });
   const words = el('div', { className: 'k-words' });

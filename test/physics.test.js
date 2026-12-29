@@ -223,6 +223,32 @@ test('a car drives, turns and stops at a distance real tyres would need', () => 
   close(from - w.list[1].$position[2], speed ** 2 / (2 * grip * 9.81), 0.35, 'braking distance');
 });
 
+test('slim round things rock and come to rest, whichever way round they are listed', () => {
+  // With four support points a round base gained energy from its own wobble, and fell over.
+  for (const first of ['floor', 'pin']) {
+    for (const [r, h, tilt] of [[0.03, 0.38, 3], [0.03, 0.38, 5], [0.05, 0.2, 8], [0.3, 0.9, 12]]) {
+      const pin = body(shapes.cylinder(r, h), 'oak', { at: [0, h / 2 + r * Math.sin((tilt * Math.PI) / 180), 0], facing: [0, 0, Math.sin((tilt * Math.PI) / 360), Math.cos((tilt * Math.PI) / 360)] });
+      const base = body(shapes.box(4, 0.2, 4), 'oak', { at: [0, -0.1, 0], fixed: true });
+      const w = lab(first === 'floor' ? [base, pin] : [pin, base], { air: 1.2 }).run(6);
+      const o = w.list[first === 'floor' ? 1 : 0];
+      const up = 1 - 2 * (o.$facing[0] ** 2 + o.$facing[2] ** 2);
+      const note = `${first} first, radius ${r}, ${tilt} degrees`;
+      assert.ok(up > 0.9995, `${note}: leans ${(Math.acos(Math.min(1, up)) * 57.3).toFixed(2)} degrees`);
+      assert.ok(Math.hypot(...o.$spin) < 0.02, `${note}: still turns at ${Math.hypot(...o.$spin)}`);
+    }
+  }
+});
+
+test('a barrel on its side rolls to a stop, sooner on sand than on steel', () => {
+  const roll = (ground) => {
+    const w = lab([body(shapes.box(200, 0.2, 200), ground, { at: [0, -0.1, 0], fixed: true }), body(shapes.cylinder(0.3, 0.9), 'oak', { at: [0, 0.3, 0], facing: [0, 0, Math.SQRT1_2, Math.SQRT1_2], velocity: [0, 0, -2], spin: [-2 / 0.3, 0, 0] })], { air: 1.2 }).run(12);
+    return -w.list[1].$position[2];
+  };
+  const [sand, steel] = [roll('sand'), roll('steel')];
+  assert.ok(sand > 0.3 && sand < 4, `rolled ${sand} m on sand`);
+  assert.ok(steel > sand * 2, `rolled ${steel} m on steel and ${sand} m on sand`);
+});
+
 test('the same start gives the same bits, and a copy carries on identically', () => {
   const things = [floor()];
   for (let i = 0; i < 20; i++) things.push(body(i % 3 ? shapes.box(0.3, 0.4, 0.5) : shapes.sphere(0.25), 'pine', { at: [(i % 3) * 0.4, 1 + i * 0.5, (i % 2) * 0.3], spin: [i, 1, 2] }));

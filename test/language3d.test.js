@@ -145,6 +145,21 @@ test('one run reports syntax mistakes in every section', () => {
   assert.deepEqual(codes('game "X"\nstate { x 3 }\ntick { y = = 2 }\ndraw { box( }\n'), ['2 K001', '3 K001', '4 K001']);
 });
 
+test('every suggested unit can be written down again', () => {
+  // A suggestion that doesn't compile would send people, and agents, in circles.
+  const wrong = [['A.spin = vec3(0, 2, 0)', '2 1/s'], ['A.velocity = vec3(1, 2, 3)', '3 m/s'], ['push(A, vec3(0, 5, 0))', '5 N'], ['twist(A, vec3(0, 0, 4))', '4 J'], ['kick(A, vec3(0, 1, 0))', '1 N*s'], ['turning = 3', '3 1/s'], ['bend = 3', '3 1/m/s']];
+  for (const [line, fixed] of wrong) {
+    const source = `game "Z" sketch\nstate { turning = 1 1/s; bend = 2 1/m/s }\nbody A { shape = sphere(1 m) }\ntick { ${line} }\n`;
+    const { diagnostics } = compile(source);
+    assert.equal(diagnostics.length, 1, line);
+    const { source: next } = applyEdits(source, diagnostics);
+    assert.ok(next.includes(fixed), `${line} became ${next}`);
+    assert.deepEqual(compile(next).diagnostics, [], next);
+  }
+  // Stopping something needs no unit at all.
+  assert.deepEqual(compile('game "Z" sketch\nbody A { shape = sphere(1 m) }\ntick { A.spin = vec3(0, 0, 0); A.velocity = vec3(0, 0, 0) }\n').diagnostics, []);
+});
+
 test('suggested edits fix the program they came from', () => {
   let source = `game "Fix" ship
 input { jump }
@@ -160,7 +175,7 @@ always "a" { y >= 0 m }
 `;
   for (let i = 0; i < 4; i++) source = applyEdits(source, compile(source).diagnostics).source;
   assert.deepEqual(compile(source).diagnostics, [], source);
-  assert.match(source, /sphere\(1 m\); material = rubber; position = vec3\(0 m, 2 m, 0 m\)/);
+  assert.match(source, /sphere\(1 m\); material = rubber; position = vec3\(0, 2 m, 0\)/);
 });
 
 test('new words stay free to use as names', () => {

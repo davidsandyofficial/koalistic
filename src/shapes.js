@@ -183,6 +183,7 @@ function solidOf(shape, models) {
   const made = flat(points, faces, { box: 1.05, cylinder: 0.82, cone: 0.6 }[shape.kind]);
   // Even shapes can say how far they reach in any direction without looking at every corner.
   if (shape.kind === 'box') made.parts[0].even = [shape.w / 2, shape.h / 2, shape.d / 2, 0];
+  if (shape.kind === 'cylinder' || shape.kind === 'cone') made.parts[0].turns = shape.r;
   if (shape.kind === 'cylinder') made.parts[0].even = [0, shape.h / 2, 0, sqrt(points[0][0] * points[0][0] + points[0][2] * points[0][2])];
   return made;
 }
@@ -200,7 +201,9 @@ function join(shape, models) {
   return fuse(shape.parts.map((p) => {
     const s = solidOf(p.shape, models);
     if (s.endless) throw new Error('ground and terrain can\'t be part of a compound');
-    return { ...s, centre: [s.centre[0] + p.at[0], s.centre[1] + p.at[1], s.centre[2] + p.at[2]] };
+    // A part is placed by its centre of mass, as a body is; for a cone that isn't its middle.
+    const c = p.shape.kind === 'cone' ? [0, 0, 0] : s.centre;
+    return { ...s, centre: [c[0] + p.at[0], c[1] + p.at[1], c[2] + p.at[2]] };
   }));
 }
 

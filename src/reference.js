@@ -86,17 +86,17 @@ export const NEW_FUNCTIONS = [
   fn('view', 'lamp', ['at: vec3 m', 'power: lm', 'warmth?: K'], 'nothing', 'a bulb: 800 lm at 2700 K is a warm room light'),
   fn('view', 'spot', ['at: vec3 m', 'direction: vec3 any', 'spread: angle', 'power: lm', 'warmth?: K'], 'nothing', 'a spotlight'),
   fn('view', 'place', ['shape: shape', 'material: material', 'at: vec3 m', 'facing?: rot', 'color?: color'], 'nothing', 'draws something that has no physics'),
-  fn('view', 'animate', ['b: body', 'clip: text', 'at: s'], 'nothing', 'plays a movement stored in a model, such as "Run"; pass time to loop it. Movements without a name are "clip 1", "clip 2" and so on'),
+  fn('view', 'animate', ['b: body', 'clip: words', 'at: s'], 'nothing', 'plays a movement stored in a model, such as "Run"; pass time to loop it. Movements without a name are "clip 1", "clip 2" and so on'),
   fn('view', 'tag', ['at: vec3 m', '...'], 'nothing', 'text that floats in the world, such as a name'),
   fn('view', 'smoke', ['at: vec3 m', 'amount: num'], 'nothing', 'smoke from a point while it is called'),
   fn('view', 'fire', ['at: vec3 m', 'size: m'], 'nothing', 'a flame with light and smoke'),
   fn('view', 'sparks', ['at: vec3 m', 'amount: num'], 'nothing', 'glowing sparks'),
   fn('view', 'hear', ['sound: sound', 'at: vec3 m', 'pitch?: num', 'volume?: num'], 'nothing', 'a looping sound that lasts while it is called, such as an engine'),
   // --- words on the screen
-  fn('hud', 'stat', ['name: text', '...'], 'nothing', 'a small readout in the corner'),
+  fn('hud', 'stat', ['name: words', '...'], 'nothing', 'a small readout in the corner'),
   fn('hud', 'message', ['...'], 'nothing', 'big words in the middle'),
   fn('hud', 'hint', ['...'], 'nothing', 'a line of help at the bottom'),
-  fn('hud', 'bar', ['name: text', 'amount: num', 'color?: color'], 'nothing', 'a meter from 0 to 1'),
+  fn('hud', 'bar', ['name: words', 'amount: num', 'color?: color'], 'nothing', 'a meter from 0 to 1'),
   fn('hud', 'crosshair', [], 'nothing', 'a small aiming mark'),
   // --- making sounds
   fn('sound', 'tone', ['wave: text', 'from: Hz', 'to: Hz', 'length: s', 'volume?: num'], 'nothing', 'a sweep: "sine", "triangle", "square" or "saw"'),
@@ -155,7 +155,7 @@ export const WORLD_FIELDS = {
   quiet: { type: 'bool', help: 'true turns off the automatic sounds of things that touch' },
 };
 
-const special = new Set(['nothing', 'bool', 'color', 'rot', 'shape', 'material', 'sound', 'joint', 'text', 'fn', 'angle', 'body', 'body|group', 'body|world', 'body|point']);
+const special = new Set(['nothing', 'bool', 'color', 'rot', 'shape', 'material', 'sound', 'joint', 'text', 'words', 'fn', 'angle', 'body', 'body|group', 'body|world', 'body|point']);
 
 /** Turns a type written as text into the checker's form. */
 export function readType(text) {
@@ -180,4 +180,5 @@ for (const f of NEW_FUNCTIONS) {
 /** Every use a function name has, such as box in shapes and in 2D drawing. */
 export const usesOf = (name) => NEW_FUNCTIONS.filter((f) => f.name === name).map((f) => f.use);
 
+/** How it is written. `words` is text you can choose with if; `text` has to be in quotes right there. */
 export const signature = (f) => `${f.name}(${f.args.join(', ')})${f.gives === 'nothing' ? '' : ` -> ${f.gives}`}`;

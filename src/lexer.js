@@ -16,6 +16,7 @@ const SYMBOLS = [
 ];
 
 const NUMBER = /(?:\d[\d_]*)(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?/y;
+const PER = /1(?:\/[A-Za-z]+(?:\^\d+)?)+/y;
 const UNIT = /[A-Za-z]+(?:\^-?\d+)?(?:[*/][A-Za-z]+(?:\^-?\d+)?)*/y;
 const NAME = /[A-Za-z_][A-Za-z0-9_]*/y;
 
@@ -80,8 +81,9 @@ export function tokenize(source) {
     if (!Number.isFinite(value)) stop('this number is too big', null, digits.length);
     let j = i + digits.length;
     while (source[j] === ' ') j++;
-    const word = match(UNIT, source, j);
-    const head = word && match(NAME, source, j);
+    // `3 1/s` means three each second.
+    const word = match(UNIT, source, j) ?? (source[j - 1] === ' ' ? match(PER, source, j) : null);
+    const head = word && (match(NAME, source, j) ?? word);
     if (!word || KEYWORDS.has(head)) {
       return push('number', value, digits.length, { unit: null, scale: 1, dim: NONE, text: digits });
     }

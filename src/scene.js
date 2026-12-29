@@ -56,6 +56,16 @@ export function readScene(program, state, held, before, me = 0) {
   return scene;
 }
 
+/**
+ * Where to draw a thing. Positions are centres of mass, but combined shapes and models are
+ * drawn around their own origin.
+ */
+export function originOf({ shape, centre, position, facing }) {
+  if (!centre || (shape.kind !== 'compound' && shape.kind !== 'model')) return position;
+  const away = rotate(facing, centre);
+  return position.map((v, i) => v - away[i]);
+}
+
 /** Movements the game asks for that its models don't have, as sentences that name the ones they do have. */
 export function missingMoves(scene, models) {
   const notes = new Set();

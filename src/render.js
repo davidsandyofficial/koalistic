@@ -4,6 +4,7 @@
 // glass and water, then smoothing over time, bloom, focus and film.
 
 import { makeMesh, longest } from './mesh.js';
+import { originOf } from './scene.js';
 import { PROGRAMS } from './shaders.js';
 import { shapeKey } from './shapes.js';
 import { PUFF, SKY_H, SKY_W, cloudBlock, mainLight, makeSky, warmth } from './sky.js';
@@ -429,7 +430,7 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
       let place = item.position;
       if (shape.kind === 'ground' && item.facing[0] === 0 && item.facing[2] === 0) place = [Math.round(eye[0] / 6) * 6, place[1], Math.round(eye[2] / 6) * 6];
       const k = g.mesh.k ?? 1;
-      const m = rows(place, item.facing, k, item.centre);
+      const m = rows(shape.kind === 'ground' ? place : originOf(item), item.facing, k);
       now.set(id, m);
       const paint = item.color ? [...linear(item.color), 1] : [0, 0, 0, 0];
       g.list.push([...m, ...(shape.kind === 'ground' ? m : was.get(id) ?? m), ...paint, kind === 0 ? longest(shape) : 0, (index * 0.618) % 1, item.stretch ?? 1, item.spokes ?? 0]);
@@ -454,16 +455,11 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
     gl.bufferData(G.ARRAY_BUFFER, packed.subarray(0, (n + 1) * STRIDE), G.DYNAMIC_DRAW);
     gatherCloth(scene);
   }
-  function rows(p, q, k, c) {
+  function rows(o, q, k) {
     const [x, y, z, w] = q;
     const m = [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w), 2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w), 2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)];
-    // Compound shapes are built around their own origin, but turn about their centre of mass.
-    const shift = c && (k !== 1 || compoundCentre(c)) ? c : null;
-    const o = [0, 1, 2].map((r) => p[r] - (shift ? m[r * 3] * c[0] + m[r * 3 + 1] * c[1] + m[r * 3 + 2] * c[2] : 0));
     return [m[0] * k, m[1] * k, m[2] * k, o[0], m[3] * k, m[4] * k, m[5] * k, o[1], m[6] * k, m[7] * k, m[8] * k, o[2]];
   }
-  const compoundCentre = (c) => c.offset === true;
-
   const sheetsOfCloth = new Map();
   let cloths = [];
   function gatherCloth(scene) {

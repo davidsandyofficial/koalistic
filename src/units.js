@@ -49,11 +49,12 @@ export const powDim = (a, n) => a.map((v) => v * n);
 
 /** Parses `kg*m/s^2`. Returns { scale, dim }, or null when any part is not a unit. */
 export function parseUnit(text) {
-  const parts = /^([A-Za-z]+)(?:\^(-?\d+))?((?:[*/][A-Za-z]+(?:\^-?\d+)?)*)$/.exec(text);
+  // `1/s` and `m/s` are both fine.
+  const parts = /^(?:1(?=\/)|[A-Za-z]+(?:\^-?\d+)?)(?:[*/][A-Za-z]+(?:\^-?\d+)?)*$/.test(text);
   if (!parts) return null;
   let scale = 1;
   let dim = NONE;
-  const all = `*${text}`.matchAll(/([*/])([A-Za-z]+)(?:\^(-?\d+))?/g);
+  const all = (text[0] === '1' ? text.slice(1) : `*${text}`).matchAll(/([*/])([A-Za-z]+)(?:\^(-?\d+))?/g);
   for (const [, op, name, exp] of all) {
     const unit = UNITS.get(name);
     if (!unit) return null;

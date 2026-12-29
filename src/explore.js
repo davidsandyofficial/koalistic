@@ -13,7 +13,8 @@ function makeBot(program, seed) {
   const next = randomizer(seed ^ 0x5f3759df);
   const buttons = program.controls.flatMap((c, i) => (c.kind === 'button' ? [i] : []));
   const axes = program.controls.filter((c) => c.kind !== 'button');
-  const style = seed % 5;
+  // Games with a stick get two more habits: driving onwards, and committing to one direction.
+  const style = seed % (axes.some((a) => a.kind === 'stick') ? 7 : 5);
   const idle = emptyFrame(program);
   let frame = idle;
   let wait = 0;
@@ -27,9 +28,22 @@ function makeBot(program, seed) {
     }
     return out;
   }).flat();
+  const stroll = (ahead) => Array.from({ length: program.players }, () => {
+    const out = [buttons.reduce((m, i) => (next() < 0.08 ? m | (1 << i) : m), 0)];
+    for (const a of axes) {
+      const angle = ahead ? Math.PI / 2 + (next() - 0.5) * (next() < 0.5 ? 0.4 : 2) : next() * 2 * Math.PI;
+      if (a.kind === 'stick') out.push(Math.round(127 * cos(angle)), Math.round(127 * sin(angle)));
+      else out.push(next() < 0.6 ? 0 : Math.round((next() - 0.5) * 24), 0);
+    }
+    return out;
+  }).flat();
   return () => {
     if (style === 0) return idle; // does nothing at all
     if (wait-- > 0) return frame;
+    if (style > 4) {
+      [frame, wait] = [stroll(style === 5), Math.floor((0.3 + next() * (style === 5 ? 1 : 2.5)) * program.rate)];
+      return frame;
+    }
     if (style === 1) [frame, wait] = [pick(0.5), 0]; // mashes every tick
     else if (style === 2) [frame, wait] = [pick(0.25, favourite), Math.floor(next() * 60)]; // leans on one input
     else [frame, wait] = [pick(0.45), Math.floor(next() * (style === 3 ? 20 : 120))]; // quick or patient

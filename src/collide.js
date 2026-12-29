@@ -339,8 +339,10 @@ export function hullHull(A, B, margin, out) {
     if (edgeContact(HA, HB, ex, ey, ez, ea, eb, edgeGap, out)) return;
   }
   const flip = gb > ga + 0.001 + 0.01 * abs(ga);
-  if (flip) faceContact(HB, fb, HA, margin, (nx, ny, nz, px, py, pz, gap, id) => out(-nx, -ny, -nz, px, py, pz, gap, id + 5000));
-  else faceContact(HA, fa, HB, margin, out);
+  // Four points hold a box still, but a round base needs more, or it rocks from point to point.
+  const most = A.turns || B.turns ? 8 : 4;
+  if (flip) faceContact(HB, fb, HA, margin, (nx, ny, nz, px, py, pz, gap, id) => out(-nx, -ny, -nz, px, py, pz, gap, id + 5000), most);
+  else faceContact(HA, fa, HB, margin, out, most);
 }
 
 /** The pair of edges that touch, for an axis that came from two edge directions. */
@@ -366,7 +368,7 @@ function edgeContact(HA, HB, nx, ny, nz, da, db, gap, out) {
   return true;
 }
 
-function faceContact(HA, f, HB, margin, out) {
+function faceContact(HA, f, HB, margin, out, most) {
   const nx = HA.normals[f * 3];
   const ny = HA.normals[f * 3 + 1];
   const nz = HA.normals[f * 3 + 2];
@@ -408,7 +410,14 @@ function faceContact(HA, f, HB, margin, out) {
     const gap = nx * q[0] + ny * q[1] + nz * q[2] - HA.offsets[f];
     if (gap <= margin) points.push([q[0] - (nx * gap) / 2, q[1] - (ny * gap) / 2, q[2] - (nz * gap) / 2, gap, q[3]]);
   }
-  for (const q of fewest(points, nx, ny, nz)) out(nx, ny, nz, q[0], q[1], q[2], q[3], q[4]);
+  if (most === 4) {
+    for (const q of fewest(points, nx, ny, nz)) out(nx, ny, nz, q[0], q[1], q[2], q[3], q[4]);
+    return;
+  }
+  // Every other corner of the rim, always the same ones, so that none comes and goes.
+  const corner = (q) => (q[4] < 100 ? q[4] : Math.floor((q[4] - 100) / 40));
+  const some = points.length > most ? points.filter((q) => corner(q) % 2 === 0) : points;
+  for (const q of some.length > 2 ? some : fewest(points, nx, ny, nz)) out(nx, ny, nz, q[0], q[1], q[2], q[3], q[4]);
 }
 
 /** Keeps the four points that hold a thing up best: the deepest, then the widest spread. */

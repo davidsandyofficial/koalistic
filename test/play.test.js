@@ -11,7 +11,9 @@ import { readModel, wrapUp } from '../src/glb.js';
 import { compile, createSim } from '../src/index.js';
 import { keyPlan } from '../src/player.js';
 import { photograph } from '../src/photo.js';
-import { missingMoves } from '../src/scene.js';
+import { makeMesh } from '../src/mesh.js';
+import { missingMoves, originOf } from '../src/scene.js';
+import * as shapes from '../src/shapes.js';
 import { serve } from '../src/serve.js';
 import { PROGRAMS } from '../src/shaders.js';
 import { materialFinder } from '../src/world.js';
@@ -91,6 +93,25 @@ test('wraps points in the smallest solid around them', () => {
   assert.ok(JSON.stringify(hull).length > 0);
   const { points } = hull;
   assert.equal(points.length, 8);
+});
+
+test('things are drawn exactly where the physics has them', () => {
+  const { box, sphere, capsule, cylinder, cone, compound } = shapes;
+  const car = compound(box(1.8, 0.55, 4.1), [0, 0, 0], box(1.5, 0.5, 1.9), [0, 0.5, 0.25]);
+  for (const shape of [box(1, 2, 3), sphere(0.7), capsule(0.3, 1.6), cylinder(0.4, 1.2), cone(0.5, 1.5), car, compound(cylinder(0.1, 1), [0, 0, 0], cone(0.4, 0.8), [0.2, 0.9, 0]), compound(car, [1, 0, 0], sphere(0.5), [-2, 0.4, 0])]) {
+    const s = shapes.solid(shape);
+    const real = [0, 1, 2].map((k) => s.parts.reduce(([lo, hi], p) => {
+      const reach = p.type === 'round' ? [-1, 1].map((d) => d * (p.r + (p.u ? Math.abs(p.u[k]) : k === 1 ? 1 : 0) * (p.half ?? 0))) : [Math.min, Math.max].map((f) => f(...[...p.hull.points].filter((_, i) => i % 3 === k)));
+      return [Math.min(lo, p.at[k] + reach[0]), Math.max(hi, p.at[k] + reach[1])];
+    }, [Infinity, -Infinity]));
+    const from = originOf({ shape, centre: s.centre, position: [0, 0, 0], facing: [0, 0, 0, 1] });
+    const { data } = makeMesh(shape);
+    const drawn = [0, 1, 2].map((k) => {
+      const list = [...data].filter((_, i) => i % 8 === k).map((v) => v + from[k]);
+      return [Math.min(...list), Math.max(...list)];
+    });
+    real.forEach((r, k) => r.forEach((v, e) => assert.ok(Math.abs(v - drawn[k][e]) < 0.012, `${JSON.stringify(shape).slice(0, 90)}, axis ${k}: solid ${r.map((q) => q.toFixed(3))}, drawn ${drawn[k].map((q) => q.toFixed(3))}`)));
+  }
 });
 
 test('packs a game, its engine and its model into one page', () => {

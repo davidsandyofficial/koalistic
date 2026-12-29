@@ -29,7 +29,9 @@ const describe = (t) => {
 };
 
 const isBare = (e) => (e.kind === 'number' && !e.unit) || (e.kind === 'unary' && e.op === '-' && isBare(e.a));
-const isZero = (e) => (e.kind === 'number' && e.value === 0 && !e.unit) || (e.kind === 'unary' && e.op === '-' && isZero(e.a));
+/** A plain zero fits any unit, and so does vec3(0, 0, 0). */
+const isZero = (e) => (e.kind === 'number' && e.value === 0 && !e.unit) || (e.kind === 'unary' && e.op === '-' && isZero(e.a))
+  || (e.kind === 'call' && (e.name === 'vec2' || e.name === 'vec3') && e.args.length > 0 && e.args.every(isZero));
 const isColor = (text) => /^#[0-9a-fA-F]{6}$/.test(text);
 const returns = (list) => list.some((s) => (s.kind === 'return' && s.value) || (s.kind === 'if' && s.other && returns(s.then) && returns(s.other)));
 
@@ -390,7 +392,7 @@ export function check(program, source, forcedMode) {
   /** vec3(1, 2, 3) where metres are needed: put the unit on each number. */
   function vectorHelp(want, got, e) {
     if (e.kind !== 'call' || !isVec(want) || !isPlain(got.dim) || !e.args.every(isBare)) return null;
-    const text = `${e.name}(${e.args.map((a) => `${textOf(a)} ${unitText(want.dim)}`).join(', ')})`;
+    const text = `${e.name}(${e.args.map((a) => (isZero(a) ? '0' : `${textOf(a)} ${unitText(want.dim)}`)).join(', ')})`;
     return [`write ${text}`, swap(e, text)];
   }
 
@@ -400,6 +402,7 @@ export function check(program, source, forcedMode) {
       e.type = STRING;
       return e.kind === 'string' || void error('K202', `${what} needs text in quotes`, null, e);
     }
+    if (want.k === 'words') return expectType(infer(e, ctx), e, STRING, what);
     if (want.k === 'fn') {
       const f = e.kind === 'name' && fns.get(e.name);
       const fits = f && f.result && f.params.length === 2 && f.params.every((x) => x.type.k === 'num' && x.type.dim && sameDim(x.type.dim, M_DIM)) && f.result.k === 'num' && f.result.dim && sameDim(f.result.dim, M_DIM);

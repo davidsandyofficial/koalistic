@@ -123,7 +123,7 @@ export function createPhysics(defs, links = [], models = new Map()) {
   bodies.forEach((b, i) => {
     firstPart[i] = parts.length;
     for (const p of b.solid.parts) {
-      const part = { body: i, type: p.type, at: p.at, src: p, c: [0, 0, 0], r: p.r ?? 0, half: p.half ?? 0, p: [0, 0, 0], u: [0, 0, 0], land: p.land, m: null, hull: null, even: p.even ? new Float64Array(10) : null, radius: p.radius ?? 0, id: parts.length, box: new Float64Array(6) };
+      const part = { body: i, type: p.type, at: p.at, src: p, c: [0, 0, 0], r: p.r ?? 0, half: p.half ?? 0, p: [0, 0, 0], u: [0, 0, 0], land: p.land, m: null, hull: null, even: p.even ? new Float64Array(10) : null, turns: p.turns ?? 0, radius: p.radius ?? 0, id: parts.length, box: new Float64Array(6) };
       if (p.type === HULL) {
         part.hull = { points: new Float64Array(p.hull.points.length), normals: new Float64Array(p.hull.normals.length), offsets: new Float64Array(p.hull.offsets.length), directions: new Float64Array(p.hull.directions.length), faces: p.hull.faces, edges: p.hull.edges };
       }
@@ -471,8 +471,8 @@ export function createPhysics(defs, links = [], models = new Map()) {
       const mix = meet(bodies[a].material, bodies[b].material);
       const key = A.id * parts.length + B.id;
       const old = state.memory.get(key);
-      const live = { a, b, pair, key, friction: mix.friction, bounce: mix.bounce, roll: mix.roll * min(A.r || Infinity, B.r || Infinity, bodies[a].solid.radius, bodies[b].solid.radius), old, points: [], spin: [0, 0, 0], stiff: im[a] === 0 || im[b] === 0 };
-      if (live.roll === Infinity || (A.type !== ROUND && B.type !== ROUND)) live.roll = 0;
+      const live = { a, b, pair, key, friction: mix.friction, bounce: mix.bounce, roll: mix.roll * min(A.r || A.turns || Infinity, B.r || B.turns || Infinity, bodies[a].solid.radius, bodies[b].solid.radius), old, points: [], spin: [0, 0, 0], stiff: im[a] === 0 || im[b] === 0 };
+      if (live.roll === Infinity || (A.type !== ROUND && B.type !== ROUND && !A.turns && !B.turns)) live.roll = 0;
       for (const p of points) live.points.push(makePoint(live, p, old));
       contacts.push(live);
       if (im[a] && im[b]) {

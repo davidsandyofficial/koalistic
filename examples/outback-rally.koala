@@ -1,0 +1,207 @@
+// Drive a lap through the gates around a waterhole. The car is a box on four sprung wheels
+// with real tyres, so it slides, dips its nose when it brakes and lands on its suspension.
+game "Outback Rally" ship
+rate 60 Hz
+input { move: stick, handbrake, reset }
+
+const GATES = 8
+const TORQUE = 900 N*m
+const BRAKE = 2600 N*m
+const TOP = 34 m/s
+
+enum Phase { Ready, Racing, Done }
+
+material Dirt { like = soil; color = "#a5623a"; friction = 0.8 }
+material Leaves { like = grass; color = "#6d8060" }
+material Window { like = plastic; color = "#10181c"; roughness = 0.05 }
+material Paint { like = plastic; color = "#1f7a8c"; roughness = 0.18 }
+
+// The track is a wobbly ring. Everything else is placed from it.
+fn ring(a: num) -> m { return 58 m + 9 m * sin(a * 2) + 5 m * cos(a * 3) }
+fn spot_at(a: num) -> vec3 m {
+  return vec3(cos(a) * ring(a), 0 m, sin(a) * ring(a))
+}
+fn land(x: m, z: m) -> m {
+  let far = sqrt(x * x + z * z)
+  let a = atan2(z, x)
+  let off = abs(far - ring(a))
+  let wild = ease(clamp((off - 7 m) / 16 m, 0, 1))
+  let bumps = 0.5 m * noise(x / 17 m, z / 17 m) + 0.05 m * noise(x / 2.4 m, z / 2.4 m)
+  let hills = 5 m * noise(x / 34 m, z / 34 m, 3) + 3 m
+  let bowl = -5 m * ease(clamp((34 m - far) / 22 m, 0, 1))
+  return bumps + wild * (if far < ring(a) then bowl else hills)
+}
+fn on_land(p: vec3 m, up: m) -> vec3 m { return vec3(p.x, land(p.x, p.z) + up, p.z) }
+fn gate_angle(i: num) -> num { return (i + 0.5) * 2 * PI / GATES }
+fn heading_at(a: num) -> rot { return look_along(spot_at(a + 0.02) - spot_at(a)) }
+
+world { water = -2.2 m; waves = 0.05 m; wind = vec3(3 m/s, 0 m/s, 1 m/s) }
+
+state {
+  phase = Phase.Ready
+  next = 0
+  lap = 0 s
+  best = 0 s
+  upset = 0 s
+  dust = 0
+}
+keep { best }
+
+body Land { shape = terrain(land, 220 m, 1.5 m); material = Dirt; fixed = true }
+
+body Car {
+  shape = compound(box(1.8 m, 0.55 m, 4.1 m), vec3(0 m, 0 m, 0 m), box(1.5 m, 0.5 m, 1.9 m), vec3(0 m, 0.5 m, 0.25 m))
+  material = Paint
+  mass = 1150 kg
+  position = on_land(spot_at(0), 0.9 m)
+  facing = heading_at(0)
+}
+joint Wheel[4] = wheel(Car, vec3((mod(index, 2) * 2 - 1) * 0.82 m, -0.3 m, if index < 2 then -1.3 m else 1.3 m), 0.36 m, 0.3 m, 42000 N/m, 3600 N*s/m)
+
+body Post[16] {
+  shape = cylinder(0.12 m, 3.4 m)
+  material = pine
+  color = if mod(index, 2) == 0 then "#c8412f" else "#f0ead8"
+  position = on_land(spot_at(gate_angle(floor(index / 2))) + heading_at(gate_angle(floor(index / 2))) * vec3((mod(index, 2) * 2 - 1) * 5 m, 0 m, 0 m), 1.6 m)
+  fixed = true
+}
+body Rock[26] {
+  shape = sphere((0.4 + 0.9 * abs(noise(index * 3.7))) * 1 m)
+  material = rock
+  position = on_land(spot_at(index * 0.2417) * (if mod(index, 3) == 0 then 0.8 else 1.22), 0.1 m)
+  fixed = true
+}
+body Crate[9] {
+  shape = box(0.8 m, 0.8 m, 0.8 m)
+  material = pine
+  position = on_land(spot_at(1.75) + vec3((mod(index, 3) - 1) * 0.85 m, 0 m, 0 m), 0.5 m + floor(index / 3) * 0.82 m)
+}
+body Trunk[14] {
+  shape = cylinder(0.2 m, 5 m)
+  material = bark
+  color = "#b9a48f"
+  position = on_land(spot_at(index * 0.4488 + 0.2) * (1.28 + 0.1 * noise(index * 1.3)), 2.3 m)
+  fixed = true
+}
+
+fn put_back() {
+  let a = if next == 0 then 0 else gate_angle(next - 1)
+  Car.position = on_land(spot_at(a), 1 m)
+  Car.facing = heading_at(a)
+  Car.velocity = vec3(0, 0, 0)
+  Car.spin = vec3(0, 0, 0)
+  upset = 0 s
+}
+
+tick {
+  let ahead = dot(Car.velocity, forward(Car.facing))
+  let gas = if phase == Phase.Done then 0 else move.y
+  // Less steering at speed, the way a careful driver would.
+  let lock = 34 deg / (1 + abs(ahead) / 14 m/s)
+  for w in Wheel {
+    if w.index < 2 { steer(w, move.x * lock) }
+    let slowing = gas * ahead < -1 m/s
+    drive(w, if slowing or abs(ahead) > TOP then 0 N*m else gas * TORQUE * (if gas < 0 then 0.5 else 1) / 2)
+    brake(w, if handbrake and w.index >= 2 then BRAKE * 2 else if slowing or phase == Phase.Done then BRAKE * 0.6 else if gas == 0 then 60 N*m else 0 N*m)
+  }
+  dust = clamp((max(abs(Wheel[2].slip), abs(Wheel[3].slip)) - 0.12) * 3, 0, 1) * (if grounded(Car) or Wheel[2].load > 200 N then 1 else 0)
+
+  if phase == Phase.Ready and length(move) > 0.1 { phase = Phase.Racing }
+  if phase == Phase.Racing { lap += dt }
+
+  let gate = spot_at(gate_angle(mod(next, GATES)))
+  let gap = Car.position - vec3(gate.x, Car.position.y, gate.z)
+  if phase == Phase.Racing and length(gap) < 5.5 m {
+    next += 1
+    if next >= GATES {
+      phase = Phase.Done
+      best = if best == 0 s then lap else min(best, lap)
+      play(Finish)
+    } else {
+      play(Gate, 0.8, 1 + next * 0.06)
+    }
+  }
+
+  upset = if upward(Car.facing).y < 0.3 or Car.position.y < -2.4 m then upset + dt else 0 s
+  if reset.pressed and phase == Phase.Done { next = 0; lap = 0 s; phase = Phase.Ready; put_back() }
+  else if reset.pressed or upset > 2 s or length(vec2(Car.position.x, Car.position.z)) > 104 m { put_back() }
+}
+
+view {
+  chase(Car, 8.4 m, 3 m)
+  lens(28 mm)
+  sun(24 deg, 250 deg)
+  clouds(0.35)
+  haze(2.4)
+  let at = Car.position
+  let to = Car.facing
+  // Windows, lights and bumpers have no physics; they ride along.
+  place(box(1.52 m, 0.3 m, 1.6 m), Window, at + to * vec3(0, 0.4 m, 0.18 m), to)
+  place(box(1.34 m, 0.3 m, 1.92 m), Window, at + to * vec3(0, 0.4 m, 0.18 m), to)
+  place(box(1.3 m, 0.05 m, 1.3 m), iron, at + to * vec3(0, 0.68 m, 0.2 m), to)
+  place(box(1.86 m, 0.16 m, 0.2 m), rubber, at + to * vec3(0, -0.24 m, -2.1 m), to)
+  place(box(1.86 m, 0.16 m, 0.2 m), rubber, at + to * vec3(0, -0.24 m, 1.95 m), to)
+  for i in 0..2 {
+    let side = (i * 2 - 1) * 0.62 m
+    place(cylinder(0.13 m, 0.06 m), chrome, at + to * vec3(side, 0.02 m, -2.12 m), to * pitch(90 deg))
+    place(box(0.34 m, 0.12 m, 0.04 m), plastic, at + to * vec3(side, 0.02 m, 1.98 m), to, "#c41e1e")
+  }
+  for t in Trunk {
+    let top = t.position + vec3(0, 2.6 m, 0)
+    for k in 0..4 { place(sphere((1.1 + 0.3 * noise(t.index + k * 5)) * 1 m), Leaves, top + vec3(cos(k * 1.8 + t.index) * 1 m, 0.5 m * noise(k + t.index * 3), sin(k * 1.8 + t.index) * 1 m), yaw(k)) }
+  }
+  for post in Post {
+    if mod(post.index, 2) == 0 {
+      let middle = (post.position + Post[post.index + 1].position) / 2 + vec3(0, 1.4 m, 0)
+      let paint = if post.index / 2 == mod(next, GATES) then "#ffc53d" else "#e8e2d0"
+      place(box(9.8 m, 0.6 m, 0.05 m), cloth, middle, heading_at(gate_angle(post.index / 2)), paint)
+    }
+  }
+  if dust > 0.05 {
+    smoke(at + to * vec3(-0.8 m, -0.5 m, 1.5 m), dust * 0.7)
+    smoke(at + to * vec3(0.8 m, -0.5 m, 1.5 m), dust * 0.7)
+  }
+  if phase != Phase.Done { tag(on_land(spot_at(gate_angle(mod(next, GATES))), 4.2 m), "GATE", next + 1) }
+  hear(Motor, at, 0.9 + abs(Wheel[2].spin) * 0.03 s + abs(move.y) * 0.5, 0.35 + abs(move.y) * 0.3)
+}
+
+hud {
+  stat("Lap", lap)
+  stat("Speed", round(speed(Car) * 3.6 s/m), "km/h")
+  if best > 0 s { stat("Best", best) }
+  if phase == Phase.Ready { hint("Drive through the eight gates") }
+  if phase == Phase.Done { message("Lap done!"); hint("Press reset to go again") }
+}
+
+sound Motor { engine(4) }
+sound Gate { strike(brass, 0.12 m); tone("sine", 660 Hz, 660 Hz, 0.18 s, 0.25) }
+sound Finish { tone("triangle", 523 Hz, 523 Hz, 0.14 s, 0.4); pause(0.14 s); tone("triangle", 659 Hz, 659 Hz, 0.14 s, 0.4); pause(0.14 s); tone("triangle", 784 Hz, 784 Hz, 0.4 s, 0.4) }
+
+always "the car never falls out of the world" { Car.position.y > -12 m and Car.position.y < 60 m }
+always "gates count up properly" { next >= 0 and next <= GATES }
+goal "drive through the first gate" { next >= 1 }
+goal "reach 60 km/h" { speed(Car) > 16.7 m/s }
+
+playtest "full throttle gets up to speed" {
+  hold move = vec2(0, 1) for 3 s
+  expect speed(Car) > 8 m/s
+}
+playtest "the brakes stop it" {
+  hold move = vec2(0, 1) for 2 s
+  hold handbrake, move = vec2(0, -1) for 0.9 s
+  expect speed(Car) < 3 m/s within 2 s
+}
+playtest "a parked car stays put" {
+  run 4 s
+  expect speed(Car) < 0.1 m/s
+  expect upward(Car.facing).y > 0.95
+}
+playtest "a car on its roof is put back" {
+  run 1 s
+  set next = 3
+  set Car.position = on_land(spot_at(1), 1.5 m)
+  set Car.facing = roll(180 deg)
+  run 5 s
+  expect distance(Car.position, spot_at(gate_angle(2))) < 3 m
+}
+explore { bots 60; time 20 s }

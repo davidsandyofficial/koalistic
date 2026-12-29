@@ -1,0 +1,171 @@
+// Ten-pin bowling with real weights: a 6 kg ball, 1.5 kg pins and an oiled wooden lane.
+game "Ten Pin" ship
+rate 60 Hz
+input { aim: stick, bowl }
+
+const LANE = 18.3 m
+const FRAMES = 5
+
+enum Phase { Aiming, Rolling, Sweeping, Finished }
+
+material Lane { like = oak; friction = 0.12; roughness = 0.1; color = "#b98246" }
+material Pin { like = plastic; color = "#f3efe6"; density = 640 kg/m^3; roughness = 0.12; bounce = 0.6 }
+material Ball { like = plastic; color = "#3a1f6e"; roughness = 0.06; friction = 0.3 }
+material Felt { like = cloth; color = "#1d2b3a" }
+material Glow { like = plastic; color = "#ffb870"; glow = 90 }
+material Wall { like = plaster; color = "#31506b" }
+
+fn pin_at(i: num) -> vec3 m {
+  // Rows of one, two, three and four, 30.5 cm apart.
+  let row = if i < 1 then 0 else if i < 3 then 1 else if i < 6 then 2 else 3
+  let first = row * (row + 1) / 2
+  return vec3((i - first - row / 2) * 0.305 m, 0.158 m, -LANE - row * 0.264 m)
+}
+
+state {
+  phase = Phase.Aiming
+  place_x = 0 m
+  angle = 0
+  power = 0.7
+  frame = 1
+  throw_number = 1
+  score = 0
+  down = 0
+  timer = 0 s
+  strikes = 0
+}
+
+body Floor { shape = box(1.05 m, 0.2 m, 26 m); material = Lane; position = vec3(0, -0.1 m, -10 m); fixed = true }
+body Side[2] { shape = box(4 m, 0.2 m, 26 m); material = Felt; position = vec3((index * 2 - 1) * 2.8 m, -0.06 m, -10 m); fixed = true }
+body Gutter { shape = box(9 m, 0.1 m, 26 m); material = iron; position = vec3(0, -0.22 m, -10 m); fixed = true }
+body Back { shape = box(9 m, 3 m, 0.2 m); material = Wall; position = vec3(0, 1.3 m, -LANE - 2.2 m); fixed = true }
+body Wing[2] { shape = box(0.2 m, 3 m, 26 m); material = Wall; position = vec3((index * 2 - 1) * 4.5 m, 1.3 m, -10 m); fixed = true }
+body Ceiling { shape = box(9.4 m, 0.2 m, 26 m); material = walnut; position = vec3(0, 2.9 m, -10 m); fixed = true }
+body Divider[2] { shape = box(0.1 m, 0.5 m, 3 m); material = walnut; position = vec3((index * 2 - 1) * 0.86 m, 0.2 m, -LANE - 0.5 m); fixed = true }
+body Roller { shape = sphere(0.108 m); material = Ball; mass = 6 kg; position = vec3(0, 0.11 m, 0) }
+body Pins[10] {
+  // Two joined shapes give a pin its heavy belly and light neck.
+  shape = compound(capsule(0.06 m, 0.24 m), vec3(0, -0.07 m, 0), capsule(0.032 m, 0.2 m), vec3(0, 0.1 m, 0), cylinder(0.03 m, 0.02 m), vec3(0, -0.185 m, 0))
+  material = Pin
+  mass = 1.5 kg
+  position = pin_at(index)
+  standing = true
+}
+
+fn count_down() -> num { return count p in Pins: not p.standing }
+fn set_ball() {
+  Roller.position = vec3(place_x, 0.11 m, 0)
+  Roller.velocity = vec3(0, 0, 0)
+  Roller.spin = vec3(0, 0, 0)
+  Roller.facing = yaw(0)
+}
+fn set_pins() {
+  for p in Pins {
+    p.active = true
+    p.standing = true
+    p.position = pin_at(p.index) + vec3(0, 0.002 m, 0)
+    p.facing = yaw(0)
+    p.velocity = vec3(0, 0, 0)
+    p.spin = vec3(0, 0, 0)
+  }
+  down = 0
+}
+
+tick {
+  if phase == Phase.Aiming {
+    place_x = clamp(place_x + aim.x * 0.5 m/s * dt, -0.4 m, 0.4 m)
+    power = clamp(power + aim.y * 0.5 1/s * dt, 0.3, 1)
+    set_ball()
+    if bowl.pressed {
+      // The aim swings from side to side, so timing matters.
+      Roller.velocity = yaw(angle) * vec3(0, 0, -1) * (4.5 + 5 * power) * 1 m/s
+      Roller.spin = vec3(-20 1/s, 0, 0)
+      phase = Phase.Rolling
+      timer = 0 s
+    }
+    angle = 1.6 deg * sin(time / 1 s * 1.7)
+  } else if phase == Phase.Rolling {
+    timer += dt
+    for p in Pins { if p.active and p.standing and (upward(p.facing).y < 0.8 or p.position.y < 0.05 m) { p.standing = false } }
+    let still = all p in Pins: speed(p) < 0.15 m/s
+    if timer > 9 s or (Roller.position.z < -LANE - 1.2 m or speed(Roller) < 0.1 m/s) and timer > 3 s and still {
+      phase = Phase.Sweeping
+      timer = 0 s
+      let now = count_down()
+      score += now - down
+      if throw_number == 1 and now == 10 { strikes += 1; play(Cheer) }
+      down = now
+    }
+  } else if phase == Phase.Sweeping {
+    timer += dt
+    if timer > 1.6 s {
+      if throw_number == 2 or down == 10 {
+        throw_number = 1
+        frame += 1
+        set_pins()
+      } else {
+        throw_number = 2
+        for p in Pins { if not p.standing { p.active = false } }
+      }
+      phase = if frame > FRAMES then Phase.Finished else Phase.Aiming
+      set_ball()
+    }
+  } else if bowl.pressed {
+    frame = 1
+    score = 0
+    strikes = 0
+    phase = Phase.Aiming
+  }
+}
+
+view {
+  if phase == Phase.Rolling or phase == Phase.Sweeping {
+    let along = max(Roller.position.z, -LANE + 3.4 m)
+    camera(vec3(0.25 m, 0.95 m, along + 2 m), vec3(0, 0.15 m, along - 2.2 m))
+  } else {
+    camera(vec3(0, 1.15 m, 2.5 m), vec3(0, 0.35 m, -4.6 m))
+  }
+  lens(30 mm)
+  sun(-30 deg, 0 deg)
+  spot(vec3(0, 2.5 m, -LANE + 1.6 m), vec3(0, -0.75, -0.6), 80 deg, 5200 lm, 3600 K)
+  for i in 0..5 {
+    lamp(vec3(-2.8 m, 2.5 m, -i * 4.2 m), 1100 lm, 2700 K)
+    lamp(vec3(2.8 m, 2.5 m, -i * 4.2 m), 1100 lm, 2700 K)
+  }
+  for i in 0..2 { place(box(0.05 m, 0.03 m, 18 m), Glow, vec3((i * 2 - 1) * 0.98 m, 0.06 m, -9 m)) }
+  if phase == Phase.Aiming {
+    for i in 1..7 { place(sphere(0.012 m), Glow, Roller.position + yaw(angle) * vec3(0, -0.09 m, -i * 0.45 m)) }
+  }
+}
+
+hud {
+  stat("Score", score)
+  stat("Frame", min(frame, FRAMES), "of", FRAMES)
+  if phase == Phase.Aiming { bar("Power", power); hint("Left and right to stand, up and down for power. Bowl when the dots line up") }
+  if phase == Phase.Sweeping {
+    if down < 10 { message(down, "down") } else { message(if throw_number == 1 then "Strike!" else "Spare!") }
+  }
+  if phase == Phase.Finished { message("You knocked down", score); hint("Press bowl to play again") }
+}
+
+sound Cheer { tone("triangle", 392 Hz, 784 Hz, 0.3 s, 0.4); pause(0.2 s); strike(brass, 0.2 m, 0.8) }
+
+always "scores add up" { score >= 0 and score <= FRAMES * 10 }
+always "the ball stays in the alley" { abs(Roller.position.x) < 5 m and Roller.position.y > -1 m }
+goal "knock down eight with one ball" { throw_number == 1 and down >= 8 }
+
+playtest "pins stand by themselves" {
+  run 5 s
+  expect all p in Pins: upward(p.facing).y > 0.99
+}
+playtest "a straight ball knocks pins over" {
+  set angle = 0
+  hold bowl for 0.1 s
+  expect down >= 4 within 10 s
+}
+playtest "the next throw comes round" {
+  hold bowl for 0.1 s
+  expect phase == Phase.Rolling
+  expect phase == Phase.Aiming within 14 s
+}
+explore { bots 24; time 25 s }
