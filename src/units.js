@@ -20,6 +20,7 @@ const UNITS = new Map([
   ['N', [1, D(1, 1, -2)]],
   ['kN', [1000, D(1, 1, -2)]],
   ['J', [1, D(2, 1, -2)]],
+  ['kJ', [1000, D(2, 1, -2)]],
   ['W', [1, D(2, 1, -3)]],
   ['kW', [1000, D(2, 1, -3)]],
   ['Pa', [1, D(-1, 1, -2)]],
@@ -35,7 +36,7 @@ const UNITS = new Map([
 ]);
 
 // These only mean a unit straight after a number, so games can still use them as names.
-const SOFT = new Set(['K', 'lm', 'lx', 'kW', 'kPa', 'MPa', 'GPa']);
+const SOFT = new Set(['K', 'lm', 'lx', 'kJ', 'kW', 'kPa', 'MPa', 'GPa']);
 
 export const isUnitName = (name) => UNITS.has(name) && !SOFT.has(name);
 export const isUnit = (name) => UNITS.has(name);

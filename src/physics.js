@@ -13,7 +13,7 @@ import { onRoad } from './land.js';
 import { anyLand, hullHull, rayPart, roundHull, roundRound, struck } from './collide.js';
 import { MATERIALS, meet } from './materials.js';
 import { atan2, rotate } from './maths.js';
-import { solid } from './shapes.js';
+import { clump, solid } from './shapes.js';
 import { makeWaves, waveAt } from './water.js';
 
 const { abs, sqrt, min, max } = Math;
@@ -26,6 +26,7 @@ const JOINT_HERTZ = 60;
 const JOINT_DAMPING = 2;
 const FASTEST_PUSH = 3; // m/s, how fast overlapping things are moved apart
 const BOUNCE_FROM = 0.25; // m/s, gentler touches don't bounce
+const BREAK_FROM = 0.5; // m/s, gentler touches break nothing
 const SLEEP_AFTER = 0.5; // s
 const SLEEP_BELOW = 0.04; // m/s
 const SLOT = 20; // numbers remembered for each joint
@@ -100,6 +101,7 @@ export function createPhysics(defs, links = [], models = new Map()) {
     const I = s.endless ? null : s.spread.map((v) => v * mass);
     return { solid: s, material: d.material, mass, I, invI: I && invert(I) };
   });
+  const fragile = defs.map((d) => d.breaks === true);
 
   // Working space, filled at the start of every tick and never remembered.
   const px = new Float64Array(N * 3);
@@ -133,14 +135,69 @@ export function createPhysics(defs, links = [], models = new Map()) {
     }
   });
   firstPart[N] = parts.length;
+
+  // Pieces of a broken thing that still hold together are one body: the first of them carries
+  // the parts of them all. Who carries whom is read from the game's own entities.
+  const alone = bodies.slice();
+  const partsOf = bodies.map((_, i) => parts.slice(firstPart[i], firstPart[i + 1]));
+  const own = partsOf.slice();
+  const carried = Array(N).fill(null);
+  const clumps = new Map();
+  const idle = new Uint8Array(N); // switched off, and everything about it is already zero
+
+  /** What a body is: its solid, its material and its mass. */
+  function what(o, i) {
+    const held = o.$held;
+    if (!held) return alone[i];
+    const key = held.join();
+    let c = clumps.get(key);
+    if (!c) {
+      const s = clump(held.map((k) => alone[k].solid), held.map((k) => alone[k].solid.centre));
+      const mass = held.reduce((sum, k) => sum + alone[k].mass, 0);
+      const I = s.spread.map((v) => v * mass);
+      c = { solid: s, material: alone[i].material, mass, I, invI: invert(I) };
+      if (clumps.size > 4000) clumps.clear();
+      clumps.set(key, c);
+    }
+    return c;
+  }
+
+  function muster(list) {
+    const changed = [];
+    for (let i = 0; i < N; i++) {
+      const held = list[i].$held ?? null;
+      if (held === carried[i]) continue;
+      if (held && carried[i] && held.length === carried[i].length && held.every((k, n) => k === carried[i][n])) carried[i] = held;
+      else changed.push(i);
+    }
+    for (const i of changed) {
+      for (const k of carried[i] ?? []) {
+        for (const p of own[k]) [p.body, p.at] = [k, p.src.at];
+        [partsOf[k], placed[k]] = [own[k], null];
+      }
+      [bodies[i], partsOf[i], carried[i], placed[i]] = [alone[i], own[i], null, null];
+    }
+    for (const i of changed) {
+      const held = list[i].$held;
+      if (!held) continue;
+      bodies[i] = what(list[i], i);
+      const { centre } = bodies[i].solid;
+      for (const k of held) partsOf[k] = [];
+      partsOf[i] = held.flatMap((k) => own[k]);
+      for (const k of held) {
+        const c = alone[k].solid.centre;
+        for (const p of own[k]) [p.body, p.at] = [i, [p.src.at[0] + c[0] - centre[0], p.src.at[1] + c[1] - centre[1], p.src.at[2] + c[2] - centre[2]]];
+      }
+      carried[i] = held;
+    }
+  }
   const placed = Array(N).fill(null); // what the parts of a still body were last placed for
 
   function place(i) {
     const m = i * 9;
     box[i * 6] = box[i * 6 + 1] = box[i * 6 + 2] = Infinity;
     box[i * 6 + 3] = box[i * 6 + 4] = box[i * 6 + 5] = -Infinity;
-    for (let k = firstPart[i]; k < firstPart[i + 1]; k++) {
-      const part = parts[k];
+    for (const part of partsOf[i]) {
       const [x, y, z] = part.at;
       for (let a = 0; a < 3; a++) part.c[a] = px[i * 3 + a] + rm[m + a * 3] * x + rm[m + a * 3 + 1] * y + rm[m + a * 3 + 2] * z;
       const b = part.box;
@@ -350,6 +407,7 @@ export function createPhysics(defs, links = [], models = new Map()) {
   function load(state, list, env) {
     for (let i = 0; i < N; i++) {
       const b = list[i];
+      if (!b.$active && idle[i]) continue;
       const { solid: s, mass } = bodies[i];
       present[i] = b.$active ? 1 : 0;
       const still = s.endless || b.$fixed;
@@ -380,6 +438,8 @@ export function createPhysics(defs, links = [], models = new Map()) {
     for (let i = 0; i < N; i++) if (awake[i] === 2 && state.group[i] < 0) awake[i] = 1;
     for (let i = 0; i < N; i++) {
       const b = list[i];
+      if (!b.$active && idle[i]) continue;
+      idle[i] = b.$active ? 0 : 1;
       const moving = awake[i] === 1 || (im[i] === 0 && (vl[i * 3] !== 0 || vl[i * 3 + 1] !== 0 || vl[i * 3 + 2] !== 0 || wl[i * 3] !== 0 || wl[i * 3 + 1] !== 0 || wl[i * 3 + 2] !== 0));
       const was = placed[i];
       if (moving || !was || was[0] !== b.$position || was[1] !== b.$facing) {
@@ -412,7 +472,7 @@ export function createPhysics(defs, links = [], models = new Map()) {
     const lands = [];
     for (let i = 0; i < N; i++) {
       if (!present[i]) continue;
-      for (let k = firstPart[i]; k < firstPart[i + 1]; k++) (parts[k].box[0] === -Infinity ? lands : order).push(parts[k]);
+      for (const part of partsOf[i]) (part.box[0] === -Infinity ? lands : order).push(part);
     }
     const reach = (part) => {
       const i = part.body * 3;
@@ -437,7 +497,26 @@ export function createPhysics(defs, links = [], models = new Map()) {
     }
   }
 
-  function step(state, list, env, dt) {
+  /** The hits that are about to land on things that can break. */
+  function blowsIn(live, reach) {
+    const blows = [];
+    for (const c of live) {
+      if (!fragile[c.a] && !fragile[c.b]) continue;
+      let hit = null;
+      let mass = 0;
+      for (const p of c.points) {
+        if (p.gap + p.closing * reach > 0) continue;
+        mass += p.mass;
+        if (!hit || p.closing < hit.closing) hit = p;
+      }
+      if (!hit || hit.closing > -BREAK_FROM) continue;
+      mass = min(mass, 1 / (im[c.a] + im[c.b]));
+      blows.push({ a: c.a, b: c.b, at: [hit.x, hit.y, hit.z], n: [hit.nx, hit.ny, hit.nz], speed: -hit.closing, mass, energy: 0.5 * mass * hit.closing * hit.closing });
+    }
+    return blows;
+  }
+
+  function step(state, list, env, dt, breaker) {
     load(state, list, env);
     const substeps = min(16, max(2, Math.ceil(dt * SMALL_STEP - 1e-6)));
     const h = dt / substeps;
@@ -498,6 +577,10 @@ export function createPhysics(defs, links = [], models = new Map()) {
 
     contacts.sort((x, y) => x.key - y.key);
     const live = contacts.filter((c) => awake[c.a] === 1 || awake[c.b] === 1);
+    if (breaker) {
+      const blows = blowsIn(live, dt + h); // the last substep already braces for the next one
+      if (blows.length && breaker(blows)) return true; // the world has changed, so begin the tick again
+    }
     for (const c of live) for (const i of [c.a, c.b]) free[i] = 0;
     currentH = h;
     prepareJoints(state);
@@ -556,6 +639,7 @@ export function createPhysics(defs, links = [], models = new Map()) {
     state.force.fill(0);
     for (let i = 0; i < N; i++) {
       const b = list[i];
+      if (idle[i]) continue;
       if (awake[i] === 1) {
         b.$position = [px[i * 3], px[i * 3 + 1], px[i * 3 + 2]];
         b.$velocity = [vl[i * 3], vl[i * 3 + 1], vl[i * 3 + 2]];
@@ -568,6 +652,7 @@ export function createPhysics(defs, links = [], models = new Map()) {
       }
       state.last[i] = [b.$position, b.$velocity, b.$facing, b.$spin];
     }
+    return false;
   }
 
   const moves = (i) => awake[i] === 1 && sq(vl[i * 3]) + sq(vl[i * 3 + 1]) + sq(vl[i * 3 + 2]) + (sq(wl[i * 3]) + sq(wl[i * 3 + 1]) + sq(wl[i * 3 + 2])) * sq(min(1, bodies[i].solid.radius)) > SLEEP_BELOW * SLEEP_BELOW;
@@ -1338,9 +1423,11 @@ export function createPhysics(defs, links = [], models = new Map()) {
 
   /** Puts every part where its body is now, so that rays see the present. */
   function sync(list) {
+    if (fragile.length && list.length === N) muster(list);
     for (let i = 0; i < N; i++) {
       const b = list[i];
       present[i] = b.$active ? 1 : 0;
+      if (!present[i] && idle[i]) continue;
       ghosts[i] = b.$ghost ? 1 : 0;
       const was = placed[i];
       if (was && was[0] === b.$position && was[1] === b.$facing) continue;
@@ -1359,9 +1446,56 @@ export function createPhysics(defs, links = [], models = new Map()) {
     anchor: (n) => pins[n].la,
     start,
     copy,
-    step(state, list, env, dt) {
+    /**
+     * Moves everything on by one tick. `breaker` is told about hits on things that can break
+     * before they land. When it says that something broke, the tick begins again with the pieces.
+     */
+    step(state, list, env, dt, breaker = null) {
+      for (let pass = 0; pass < 4; pass++) {
+        sync(list);
+        if (!step(state, list, env, dt, pass < 3 ? breaker : null)) return;
+      }
+    },
+    what,
+    /** Forgets what bodies touched, and wakes everything that rested on them. */
+    disturb(state, list) {
+      const changed = new Set(list);
+      const woken = new Set();
+      state.memory = new Map([...state.memory].filter(([, m]) => {
+        const hit = changed.has(m.a) || changed.has(m.b);
+        if (hit) for (const i of [m.a, m.b]) if (state.group[i] >= 0) woken.add(state.group[i]);
+        return !hit;
+      }));
+      for (const i of list) {
+        if (state.group[i] >= 0) woken.add(state.group[i]);
+        state.still[i] = 0;
+      }
+      for (let i = 0; i < N; i++) if (woken.has(state.group[i])) [state.group[i], state.still[i]] = [-1, 0];
+    },
+    /** Every pair of bodies within `gap` metres of each other that `ask` is interested in. */
+    neighbours(list, ask, gap) {
       sync(list);
-      step(state, list, env, dt);
+      const near = new Map();
+      const some = parts.filter((p) => present[p.body]);
+      const rank = (p) => (p.type === ROUND ? 0 : p.type === HULL ? 1 : 2);
+      for (let i = 0; i < some.length; i++) {
+        for (let j = i + 1; j < some.length; j++) {
+          let [A, B] = [some[i], some[j]];
+          if (A.body === B.body || !ask(A.body, B.body)) continue;
+          const [p, q] = [A.box, B.box];
+          if (p[0] > q[3] + gap || q[0] > p[3] + gap || p[1] > q[4] + gap || q[1] > p[4] + gap || p[2] > q[5] + gap || q[2] > p[5] + gap) continue;
+          if (rank(A) > rank(B)) [A, B] = [B, A];
+          let hit = false;
+          const out = () => {
+            hit = true;
+          };
+          if (B.type === ROUND) roundRound(A, B, gap, out);
+          else if (B.type === HULL) (A.type === ROUND ? roundHull : hullHull)(A, B, gap, out);
+          else if (A.type === ROUND || A.type === HULL) anyLand(A, B, gap, out);
+          if (hit) near.set(min(A.body, B.body) * N + max(A.body, B.body), [min(A.body, B.body), max(A.body, B.body)]);
+        }
+      }
+      return [...near.entries()].sort((a, b) => a[0] - b[0]).map((e) => e[1]);
     },
     ray(list, from, dir, most, skip) {
       sync(list);
@@ -1376,7 +1510,7 @@ export function createPhysics(defs, links = [], models = new Map()) {
     grounded: (state, i) => state.down[i] === 1,
     /** Turns an impulse at a point into a change of speed and spin. */
     kick(body, i, push, at) {
-      const { mass, invI } = bodies[i];
+      const { mass, invI } = what(body, i);
       if (mass === Infinity || body.$fixed) return;
       body.$velocity = body.$velocity.map((v, k) => v + push[k] / mass);
       if (!at || body.$upright) return;

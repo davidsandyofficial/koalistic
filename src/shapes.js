@@ -83,6 +83,70 @@ function facesOf(shape) {
   };
 }
 
+/** Rings of flat sides for a ball, or for a rod with round ends. */
+function ballOf(r, half) {
+  const [sides, bands] = [14, 6];
+  const points = [];
+  const faces = [];
+  const level = (k, up) => {
+    const a = (Math.PI * k) / bands;
+    points.push(...Array.from({ length: sides }, (_, i) => {
+      const t = (2 * Math.PI * i) / sides;
+      return [r * sin(a) * cos(t), up - r * cos(a), -r * sin(a) * sin(t)];
+    }));
+  };
+  for (let k = 1; k < bands; k++) {
+    if (k <= bands / 2) level(k, -half);
+    if (k >= bands / 2 && (half > 0 || k > bands / 2)) level(k, half);
+  }
+  const rows = points.length / sides;
+  points.push([0, -half - r, 0], [0, half + r, 0]);
+  const [low, high] = [points.length - 2, points.length - 1];
+  for (let i = 0; i < sides; i++) {
+    const j = (i + 1) % sides;
+    faces.push([low, j, i], [high, (rows - 1) * sides + i, (rows - 1) * sides + j]);
+    for (let k = 0; k + 1 < rows; k++) faces.push([k * sides + i, k * sides + j, (k + 1) * sides + j, (k + 1) * sides + i]);
+  }
+  // Flat sides cut the corners, so make up for the volume they lose.
+  const want = (4 / 3) * Math.PI * r * r * r + 2 * half * Math.PI * r * r;
+  let grow = 1;
+  for (let i = 0; i < 4; i++) grow *= 1 + (want / measure(points.map((p) => [p[0] * grow, p[1] * grow, p[2] * grow]), faces).volume - 1) / 3;
+  return { points: points.map((p) => [p[0] * grow, p[1] * grow, p[2] * grow]), faces };
+}
+
+/**
+ * The flat-faced solids a shape is made of, in the space it is drawn in. `curve` says how to
+ * light the outside of the ones that are really round.
+ */
+export function flatten(shape, models) {
+  const lump = (made, more) => ({ ...made, volume: measure(made.points, made.faces).volume, box: false, curve: null, ...more });
+  const move = (l, at) => ({ ...l, points: l.points.map((p) => [p[0] + at[0], p[1] + at[1], p[2] + at[2]]), curve: l.curve && { ...l.curve, at: l.curve.at.map((v, k) => v + at[k]) } });
+  if (isLand(shape)) return [];
+  if (shape.kind === 'compound') return shape.parts.flatMap((p) => flatten(p.shape, models).map((l) => move(l, p.at)));
+  if (shape.kind === 'model') {
+    const found = models?.get(shape.file);
+    if (!found) throw new Error(`the model "${shape.file}" has not been loaded`);
+    const k = shape.tall / found.height;
+    return found.hulls.map((h) => lump({ points: h.points.map((p) => p.map((v) => v * k)), faces: h.faces }));
+  }
+  if (shape.kind === 'sphere') return [lump(ballOf(shape.r, 0), { curve: { kind: 'round', at: [0, 0, 0], half: 0 } })];
+  if (shape.kind === 'capsule') return [lump(ballOf(shape.r, shape.h / 2 - shape.r), { curve: { kind: 'round', at: [0, 0, 0], half: shape.h / 2 - shape.r } })];
+  const made = lump(facesOf(shape), { box: shape.kind === 'box' });
+  if (shape.kind === 'cylinder') return [{ ...made, curve: { kind: 'tube', at: [0, 0, 0], lean: 0 } }];
+  // A cone is drawn around its centre of mass, a quarter of the way up.
+  if (shape.kind === 'cone') return [move({ ...made, curve: { kind: 'tube', at: [0, 0, 0], lean: shape.r / shape.h } }, [0, shape.h / 4, 0])];
+  return [made];
+}
+
+/** Several pieces that still hold together, moving as one. `at` is where each one's middle is. */
+export function clump(solids, at) {
+  if (solids.length === 1) return solids[0];
+  const made = fuse(solids.map((s, i) => ({ ...s, centre: at[i] })));
+  let fluid = null;
+  Object.defineProperty(made, 'fluid', { get: () => (fluid ??= floats(made)) });
+  return made;
+}
+
 const minus = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const crossed = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const dotted = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -186,6 +250,12 @@ function solidOf(shape, models) {
     const k = shape.tall / found.height;
     const hulls = found.hulls.map((h) => ({ points: h.points.map((p) => p.map((v) => v * k)), faces: h.faces }));
     return fuse(hulls.map((h) => flat(h.points, h.faces, 1)));
+  }
+  if (shape.kind === 'shard') {
+    const made = flat(shape.points, shape.faces, 1.05);
+    if (shape.box) made.parts[0].even = [shape.box[0] / 2, shape.box[1] / 2, shape.box[2] / 2, 0];
+    else made.parts[0].crumb = true;
+    return made;
   }
   const { points, faces } = facesOf(shape);
   const made = flat(points, faces, { box: 1.05, cylinder: 0.82, cone: 0.6 }[shape.kind]);

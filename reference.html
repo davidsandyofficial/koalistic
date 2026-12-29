@@ -59,7 +59,7 @@
 <h2 id="rules-of-the-language">Rules of the language</h2>
 <ul>
 <li>One statement per line, or separate them with <code>;</code>. Comments start with <code>//</code>. Sections can come in any order.</li>
-<li>Units follow a number: <code>3 m</code>, <code>9.81 m/s^2</code>, <code>45 deg</code>, <code>800 lm</code>. No spaces inside a compound unit. Units: m mm cm km ft inch kg g s ms h Hz N kN J W kW Pa kPa MPa GPa K lm lx px rad deg.</li>
+<li>Units follow a number: <code>3 m</code>, <code>9.81 m/s^2</code>, <code>45 deg</code>, <code>800 lm</code>. No spaces inside a compound unit. Units: m mm cm km ft inch kg g s ms h Hz N kN J kJ W kW Pa kPa MPa GPa K lm lx px rad deg.</li>
 <li><code>+ - &lt; &gt; ==</code> and assignment need matching units. <code>*</code> and <code>/</code> combine units. A plain <code>0</code> fits any unit. Angles are plain numbers, but a literal angle needs <code>deg</code> or <code>rad</code>.</li>
 <li>In 3D: x is right, y is up, and forward is -z. Positions are in metres and are the centre of a thing.</li>
 <li>Types: a unit such as <code>m/s</code>, or <code>num</code>, <code>bool</code>, <code>color</code>, <code>rot</code>, <code>vec2 m</code>, <code>vec3 m/s</code>, the name of an enum, or the name of a body or entity.</li>
@@ -101,6 +101,7 @@
 <li><code>facing</code> (rot): which way it is turned</li>
 <li><code>spin</code> (vec3 1/s): how it turns, about each axis</li>
 <li><code>mass</code> (kg): worked out from the material and shape unless you set it</li>
+<li><code>pieces</code> (num): how many pieces it can break into, up to 200; without it, it never breaks. The material decides how hard that is</li>
 <li><code>fixed</code> (bool): true for things that never get pushed, such as floors</li>
 <li><code>upright</code> (bool): true for characters that should not fall over</li>
 <li><code>ghost</code> (bool): true to notice touches without blocking anything</li>
@@ -209,7 +210,7 @@ view { scatter("pine", 7 m, forest); scatter("tussock", 0.8 m) }</pre>
 <li>wax: 930 kg/m^3, friction 0.4, bounce 0.2</li>
 <li>tennis: 370 kg/m^3, friction 0.6, bounce 0.75</li>
 </ul>
-<p>Make your own with <code>material Name { like = oak; ... }</code>. It can set: like (material), density (kg/m^3), friction (num), bounce (num), stiffness (Pa), damping (num), rolling (num), color (color), roughness (num), metal (bool), clear (num), tint (color), glow (num). <code>glow</code> is brightness in candela per square metre; 5000 is a bright screen or sign.</p>
+<p>Make your own with <code>material Name { like = oak; ... }</code>. It can set: like (material), density (kg/m^3), friction (num), bounce (num), stiffness (Pa), damping (num), rolling (num), toughness (J/m^2), color (color), roughness (num), metal (bool), clear (num), tint (color), glow (num). <code>glow</code> is brightness in candela per square metre; 5000 is a bright screen or sign.</p>
 
 <h2 id="joints">Joints</h2>
 <p><code>world</code> can stand in for the second body. Joined bodies don't bump into each other.</p>
@@ -249,12 +250,16 @@ view { scatter("pine", 7 m, forest); scatter("tussock", 0.8 m) }</pre>
 <li><code>play(sound: sound, volume?: num, pitch?: num)</code>: plays a sound, or starts music</li>
 <li><code>play_at(sound: sound, at: vec3 m, volume?: num, pitch?: num)</code>: plays a sound from a place in the world</li>
 <li><code>stop(sound: sound)</code>: stops music</li>
+<li><code>smash(b: body, at: vec3 m, energy: J)</code>: hits a thing that has pieces with this much energy; what that is not enough to break is remembered</li>
+<li><code>blast(at: vec3 m, energy: J)</code>: an explosion: throws things about and breaks what is near. A hand grenade is about 600 kJ</li>
+<li><code>clear(b: body)</code>: takes away the pieces of a broken thing. To mend it, set active to true</li>
 </ul>
 <h2 id="asking-about-the-world">Asking about the world</h2>
 <ul>
 <li><code>touching(a: body, b: body|group) -&gt; bool</code>: are they in contact? b can be one body or a whole group</li>
 <li><code>grounded(b: body) -&gt; bool</code>: is something underneath holding it up?</li>
 <li><code>impact(b: body) -&gt; m/s</code>: speed of the hardest knock it took this tick</li>
+<li><code>broken(b: body) -&gt; num</code>: how much of it has come away: 0 when whole, 1 when nothing is left standing</li>
 <li><code>speed(b: body) -&gt; m/s</code>: how fast it moves</li>
 <li><code>ray(from: vec3 m, direction: vec3 any, most: m, skip?: body) -&gt; m</code>: distance to the first solid thing, or <code>most</code> when nothing is there</li>
 <li><code>sees(from: vec3 m, b: body, skip?: body) -&gt; bool</code>: can this point see the body with nothing in the way?</li>

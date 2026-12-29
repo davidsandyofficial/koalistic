@@ -1,5 +1,6 @@
 // The 3D world a game plays in: ties its entities to the physics, and answers its questions.
 
+import { bodiesOf, breakActions, findHolds, planBreaks, takeBlows, tend, waitingPieces } from './breaking.js';
 import { landAt } from './collide.js';
 import { waveAt } from './water.js';
 import { MATERIALS, makeMaterial } from './materials.js';
@@ -72,10 +73,21 @@ export function setUp(state, program, models) {
   const wheels = new Map();
   for (const l of links) if (l.kind === 'wheel') wheels.set(l.a, (wheels.get(l.a) ?? 0) + 1);
   for (const l of links) if (l.kind === 'wheel') l.share = wheels.get(l.a);
-  const physics = createPhysics(bodies.map((o) => ({ shape: o.$shape, material: find(o.$material), ...(o.$mass === null ? {} : { mass: Math.max(1e-6, o.$mass) }) })), links, models);
+  const defs = bodies.map((o) => ({ shape: o.$shape, material: find(o.$material), ...(o.$mass === null ? {} : { mass: Math.max(1e-6, o.$mass) }) }));
+  const breaks = planBreaks(bodies, find, models);
+  if (breaks) {
+    for (const g of breaks.groups) defs[g.b].breaks = true;
+    for (const p of breaks.pieces) defs.push({ shape: p.shape, material: p.material, mass: p.mass, breaks: true });
+    bodies.push(...(state['$ pieces'] = waitingPieces(breaks, bodies)));
+  }
+  const physics = createPhysics(defs, links, models);
+  if (breaks) {
+    findHolds(breaks, physics, bodies);
+    breaks.ready = true;
+  }
   const cloth = createCloths(program.cloths(state), find);
   const lands = bodies.flatMap((o, i) => (solids.isLand(o.$shape) ? [i] : []));
-  state.world = { physics, bodies, lands, memory: physics.start(bodies), cloth, threads: cloth.start(), paths: createPaths(), env: surroundings(program.world(state), 0) };
+  state.world = { physics, bodies, breaks, lands, memory: physics.start(bodies), cloth, threads: cloth.start(), paths: createPaths(), env: surroundings(program.world(state), 0) };
 }
 
 /** Moves the world on by one tick. */
@@ -83,13 +95,14 @@ export function moveWorld(state, program) {
   const { world } = state;
   const dt = 1 / program.rate;
   world.env = surroundings(program.world(state), state.t * dt);
-  world.physics.step(world.memory, world.bodies, world.env, dt);
+  if (world.breaks) tend(state);
+  world.physics.step(world.memory, world.bodies, world.env, dt, world.breaks && ((blows) => takeBlows(state, blows)));
   world.cloth.step(world.threads, world, dt);
 }
 
 /** Copies the world for a fork of the game, whose entities have already been copied. */
 export function copyWorld(world, state, program) {
-  return { ...world, bodies: program.bodyGroups.flatMap((g) => state[`$${g}`]), memory: world.physics.copy(world.memory), threads: world.cloth.copy(world.threads) };
+  return { ...world, bodies: [...program.bodyGroups.flatMap((g) => state[`$${g}`]), ...(state['$ pieces'] ?? [])], memory: world.physics.copy(world.memory), threads: world.cloth.copy(world.threads) };
 }
 
 const plus = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
@@ -130,11 +143,13 @@ export const actions = {
   // --- asking
   touching(S, a, b) {
     const { physics, memory } = S.world;
-    if (Array.isArray(b)) return b.some((o) => o !== a && physics.touching(memory, a.b, o.b));
-    return physics.touching(memory, a.b, b.b);
+    // A broken thing touches with any of its pieces.
+    const from = bodiesOf(S.world, a);
+    const meets = (o) => o !== a && bodiesOf(S.world, o).some((q) => from.some((p) => physics.touching(memory, p.b, q.b)));
+    return Array.isArray(b) ? b.some(meets) : meets(b);
   },
-  grounded: (S, o) => S.world.physics.grounded(S.world.memory, o.b),
-  impact: (S, o) => S.world.memory.hit[o.b],
+  grounded: (S, o) => bodiesOf(S.world, o).some((p) => S.world.physics.grounded(S.world.memory, p.b)),
+  impact: (S, o) => bodiesOf(S.world, o).reduce((most, p) => Math.max(most, S.world.memory.hit[p.b]), 0),
   speed: (S, o) => size(o.$velocity),
   ray: (S, from, dir, most, skip) => S.world.physics.ray(S.world.bodies, from, dir, most, id(skip)).distance,
   sees(S, from, o, skip) {
@@ -142,7 +157,7 @@ export const actions = {
     const far = size(gap);
     if (far < 1e-6) return true;
     const hit = S.world.physics.ray(S.world.bodies, from, gap, far, id(skip));
-    return hit.body === -1 || hit.body === o.b;
+    return hit.body === -1 || bodiesOf(S.world, o).some((p) => p.b === hit.body);
   },
   land_height(S, x, z) {
     let best = -Infinity;
@@ -160,6 +175,7 @@ export const actions = {
   },
 
   // --- acting
+  ...breakActions,
   push(S, o, f, at) {
     const { force } = S.world.memory;
     const i = o.b * 6;

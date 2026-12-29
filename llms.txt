@@ -136,7 +136,7 @@ playtest "you can walk and jump" {
 ## Rules of the language
 
 - One statement per line, or separate them with `;`. Comments start with `//`. Sections can come in any order.
-- Units follow a number: `3 m`, `9.81 m/s^2`, `45 deg`, `800 lm`. No spaces inside a compound unit. Units: m mm cm km ft inch kg g s ms h Hz N kN J W kW Pa kPa MPa GPa K lm lx px rad deg.
+- Units follow a number: `3 m`, `9.81 m/s^2`, `45 deg`, `800 lm`. No spaces inside a compound unit. Units: m mm cm km ft inch kg g s ms h Hz N kN J kJ W kW Pa kPa MPa GPa K lm lx px rad deg.
 - `+ - < > ==` and assignment need matching units. `*` and `/` combine units. A plain `0` fits any unit. Angles are plain numbers, but a literal angle needs `deg` or `rad`.
 - In 3D: x is right, y is up, and forward is -z. Positions are in metres and are the centre of a thing.
 - Types: a unit such as `m/s`, or `num`, `bool`, `color`, `rot`, `vec2 m`, `vec3 m/s`, the name of an enum, or the name of a body or entity.
@@ -178,6 +178,7 @@ Every body has these fields, plus any of your own. All can be read and changed i
 - `facing` (rot): which way it is turned
 - `spin` (vec3 1/s): how it turns, about each axis
 - `mass` (kg): worked out from the material and shape unless you set it
+- `pieces` (num): how many pieces it can break into, up to 200; without it, it never breaks. The material decides how hard that is
 - `fixed` (bool): true for things that never get pushed, such as floors
 - `upright` (bool): true for characters that should not fall over
 - `ghost` (bool): true to notice touches without blocking anything
@@ -295,7 +296,7 @@ One word decides how a thing weighs, slides, bounces, sounds and looks.
 - wax: 930 kg/m^3, friction 0.4, bounce 0.2
 - tennis: 370 kg/m^3, friction 0.6, bounce 0.75
 
-Make your own with `material Name { like = oak; ... }`. It can set: like (material), density (kg/m^3), friction (num), bounce (num), stiffness (Pa), damping (num), rolling (num), color (color), roughness (num), metal (bool), clear (num), tint (color), glow (num). `glow` is brightness in candela per square metre; 5000 is a bright screen or sign.
+Make your own with `material Name { like = oak; ... }`. It can set: like (material), density (kg/m^3), friction (num), bounce (num), stiffness (Pa), damping (num), rolling (num), toughness (J/m^2), color (color), roughness (num), metal (bool), clear (num), tint (color), glow (num). `glow` is brightness in candela per square metre; 5000 is a bright screen or sign.
 
 ## Joints
 
@@ -335,12 +336,16 @@ You can read these from a joint:
 - `play(sound: sound, volume?: num, pitch?: num)`: plays a sound, or starts music
 - `play_at(sound: sound, at: vec3 m, volume?: num, pitch?: num)`: plays a sound from a place in the world
 - `stop(sound: sound)`: stops music
+- `smash(b: body, at: vec3 m, energy: J)`: hits a thing that has pieces with this much energy; what that is not enough to break is remembered
+- `blast(at: vec3 m, energy: J)`: an explosion: throws things about and breaks what is near. A hand grenade is about 600 kJ
+- `clear(b: body)`: takes away the pieces of a broken thing. To mend it, set active to true
 
 ## Asking about the world
 
 - `touching(a: body, b: body|group) -> bool`: are they in contact? b can be one body or a whole group
 - `grounded(b: body) -> bool`: is something underneath holding it up?
 - `impact(b: body) -> m/s`: speed of the hardest knock it took this tick
+- `broken(b: body) -> num`: how much of it has come away: 0 when whole, 1 when nothing is left standing
 - `speed(b: body) -> m/s`: how fast it moves
 - `ray(from: vec3 m, direction: vec3 any, most: m, skip?: body) -> m`: distance to the first solid thing, or `most` when nothing is there
 - `sees(from: vec3 m, b: body, skip?: body) -> bool`: can this point see the body with nothing in the way?

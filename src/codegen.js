@@ -10,7 +10,7 @@ import { BODY_FIELDS } from './reference.js';
 
 const DEFAULTS = {
   shape: 'null', material: '"plastic"', position: '[0, 0, 0]', velocity: '[0, 0, 0]', facing: '[0, 0, 0, 1]', spin: '[0, 0, 0]',
-  steep: 'null', high: 'null', snowline: '1e9', mass: 'null', fixed: 'false', upright: 'false', ghost: 'false', active: 'true', visible: 'true', color: 'null',
+  steep: 'null', high: 'null', snowline: '1e9', mass: 'null', pieces: '0', fixed: 'false', upright: 'false', ghost: 'false', active: 'true', visible: 'true', color: 'null',
 };
 const WATCHED = ['position', 'velocity', 'facing', 'spin', 'active', 'fixed'];
 

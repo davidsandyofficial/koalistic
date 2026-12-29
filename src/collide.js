@@ -312,7 +312,9 @@ export function hullHull(A, B, margin, out) {
   let ez = 0;
   let ea = 0;
   let eb = 0;
-  const DA = HA.directions;
+  // Rubble lies about in heaps, and is small and rough: its faces are enough to go by.
+  const rough = A.src?.crumb && B.src?.crumb;
+  const DA = rough ? [] : HA.directions;
   const DB = HB.directions;
   for (let i = 0; i < DA.length; i += 3) {
     for (let j = 0; j < DB.length; j += 3) {
@@ -541,7 +543,9 @@ export function anyLand(A, B, margin, out) {
     for (let i = 0; i < P.length; i += 3) probe(P[i], P[i + 1], P[i + 2], 0, i / 3, list);
   }
   if (!list.length) return;
-  for (const q of fewest(list, list[0][5], list[0][6], list[0][7])) out(-q[5], -q[6], -q[7], q[0], q[1], q[2], q[3], q[4]);
+  // Rubble has odd corners all round, so go by the ones that really touch, or it never lies still.
+  const some = A.src?.crumb ? list.sort((a, b) => a[3] - b[3] || a[4] - b[4]).slice(0, 12) : fewest(list, list[0][5], list[0][6], list[0][7]);
+  for (const q of some) out(-q[5], -q[6], -q[7], q[0], q[1], q[2], q[3], q[4]);
 }
 
 // --- rays -----------------------------------------------------------------------

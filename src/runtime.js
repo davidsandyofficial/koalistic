@@ -221,13 +221,19 @@ function makeSim(program, next, state, heldNow, heldBefore, seed) {
     hash() {
       let a = 0x811c9dc5 ^ state.t;
       let b = 0x1b873593;
-      program.visit(state, (value) => {
+      const mix = (value) => {
         bytes.setFloat64(0, Number.isNaN(value) ? NaN : value + 0);
         a = Math.imul(a ^ bytes.getUint32(0), 0x01000193);
         a = Math.imul(a ^ bytes.getUint32(4), 0x01000193);
         b = Math.imul(b ^ bytes.getUint32(4), 0x5bd1e995);
         b = Math.imul((b ^ (b >>> 13)) ^ bytes.getUint32(0), 0x5bd1e995);
-      });
+      };
+      program.visit(state, mix);
+      for (const p of state['$ pieces'] ?? []) {
+        if (!p.$active) continue;
+        mix(p.b);
+        for (const v of [p.$position, p.$velocity, p.$facing, p.$spin]) v.forEach(mix);
+      }
       return (a >>> 0).toString(16).padStart(8, '0') + (b >>> 0).toString(16).padStart(8, '0');
     },
   };

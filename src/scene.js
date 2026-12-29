@@ -20,6 +20,12 @@ export function readScene(program, state, held, before, me = 0) {
   if (world) {
     for (const o of world.bodies) {
       if (!o.$active || !o.$visible) continue;
+      if (o.$shape.kind === 'shard') {
+        // Pieces that move as one are drawn one by one, all from where the lot of them is.
+        const { centre } = world.physics.what(o, o.b).solid;
+        for (const k of o.$held ?? [o.b]) scene.bodies.push({ id: k, name: `${o.group}[${o.i}]`, shape: world.bodies[k].$shape, material: o.$material, color: o.$color, position: o.$position, facing: o.$facing, centre });
+        continue;
+      }
       scene.bodies.push({ id: o.b, name: `${o.group}[${o.i}]`, shape: o.$shape, material: o.$material, color: o.$color, position: o.$position, facing: o.$facing, centre: world.physics.bodies[o.b].solid.centre, ...(o.$shape.kind === 'landscape' ? { extra: { steep: o.$steep, high: o.$high, snowline: o.$snowline } } : {}) });
     }
     const { env } = world;
@@ -63,7 +69,7 @@ export function readScene(program, state, held, before, me = 0) {
  * drawn around their own origin.
  */
 export function originOf({ shape, centre, position, facing }) {
-  if (!centre || (shape.kind !== 'compound' && shape.kind !== 'model')) return position;
+  if (!centre || (shape.kind !== 'compound' && shape.kind !== 'model' && shape.kind !== 'shard')) return position;
   const away = rotate(facing, centre);
   return position.map((v, i) => v - away[i]);
 }
