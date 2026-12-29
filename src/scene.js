@@ -138,6 +138,13 @@ function drawLinks(world, scene) {
   });
 }
 
+/** The rotation that takes straight up to a direction. */
+const upTo = ([x, y, z]) => {
+  if (y < -0.99999) return [1, 0, 0, 0];
+  const l = Math.hypot(z, x, 1 + y);
+  return [z / l, 0, -x / l, (1 + y) / l];
+};
+
 export const show = (p) => {
   if (typeof p === 'number') return String(Number(p.toFixed(2)));
   if (Array.isArray(p)) return p.map((v) => v.toFixed(2)).join(', ');

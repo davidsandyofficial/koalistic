@@ -100,13 +100,17 @@ export function parse(source) {
 
   // --- types ---------------------------------------------------------------
 
+  /** `1/s` and `1/m` start with a number, but are units too. */
+  const isPer = () => peek().type === 'number' && peek().text === '1' && !peek().unit && tokens[p + 1]?.value === '/';
   function type() {
     const t = peek();
+    if (isPer()) return { k: 'num', dim: unitType() };
     if (t.type !== 'name') fail(`expected a type but found ${show(t)}`, 'a type is a unit such as m or m/s, or num, bool, color, rot, vec2 m, vec3 m/s, or the name of an entity or enum');
     if (t.value === 'num') return next(), { k: 'num', dim: NONE };
     if (['bool', 'color', 'rot'].includes(t.value)) return { k: next().value };
     if (t.value === 'vec2' || t.value === 'vec3') {
       const k = next().value;
+      if (isPer()) return { k, dim: unitType() };
       if (peek().type !== 'name') return { k, dim: NONE };
       if (peek().value === 'num') return next(), { k, dim: NONE };
       return { k, dim: unitType() };
@@ -117,7 +121,7 @@ export function parse(source) {
 
   function unitType() {
     const start = peek();
-    let text = next().value;
+    let text = String(next().value);
     const power = () => {
       if (!is('^')) return;
       next();

@@ -1,0 +1,245 @@
+// An endless drive through mountains that nobody has seen before you. The land, the road and
+// everything growing on it come from the short functions below; the engine carves the gullies,
+// lays the seal and spreads the trees. The car is our own design (see scripts/make-car.js).
+game "Tussock Pass" ship
+rate 60 Hz
+input { move: stick, cruise, view_, time_, radio }
+
+enum Seat { Behind, Driver, Bonnet, Roadside, Above }
+enum Hour { Afternoon, Evening, Morning }
+
+const SEAL = 6.6 m
+const BASE = 2.42 m // between the axles
+const REDLINE = 5600
+const HOLD = 260 N*m // engine braking
+
+material Tussock { like = grass; color = "#7d7348" }
+material Schist { like = rock; color = "#7a746c" }
+
+// --- the land ------------------------------------------------------------------------------------
+fn valley(z: m) -> m { return 1500 m * noise(z / 5200 m, 3.7) }
+fn across(z: m) -> m { return valley(z) + 100 m * noise(z / 760 m, 9.2) + 46 m * noise(z / 200 m, 2.6) }
+fn level_at(z: m) -> m { return 420 m + 90 m * noise(z / 2400 m, 8.1) + 11 m * noise(z / 330 m, 5.5) }
+fn road(z: m) -> vec2 m { return vec2(across(z), level_at(z)) }
+fn hills(x: m, z: m) -> m {
+  let d = max(0 m, abs(x - valley(z)) + 420 m * noise(x / 1300 m, z / 1300 m, 6.1) - 300 m)
+  let rise = ease(clamp(d / 2400 m, 0, 1))
+  let crest = 0.62 * ridges(x / 2300 m, z / 2300 m) + 0.34 * ridges(x / 990 m + 4, z / 990 m) + 0.08
+  let flats = level_at(z) + 7 m * noise(x / 170 m, z / 170 m, 2.2) + 2 m * noise(x / 40 m, z / 40 m, 4.4)
+  return flats + rise * (150 m + 1700 m * crest) + 0.03 * d
+}
+fn grassy(x: m, z: m) -> num { return 0.72 + 0.5 * noise(x / 46 m, z / 46 m) }
+fn forest(x: m, z: m) -> num {
+  let up = ease(clamp((abs(x - valley(z)) - 240 m) / 520 m, 0, 1))
+  return clamp((noise(x / 260 m, z / 260 m, 2) - 0.1) * 3, 0, 1) * (0.25 + 0.75 * up)
+}
+fn beeches(x: m, z: m) -> num { return clamp((noise(x / 190 m, z / 190 m, 7) - 0.28) * 3, 0, 0.8) }
+fn few(x: m, z: m) -> num { return 0.14 + 0.3 * noise(x / 60 m, z / 60 m, 9) }
+
+// --- the road --------------------------------------------------------------------------------------
+fn on_road(z: m, side: m, up: m) -> vec3 m { return vec3(road(z).x + side, road(z).y + up, z) }
+fn heading_at(z: m) -> rot { return look_along(on_road(z - 6 m, 0 m, 0 m) - on_road(z + 6 m, 0 m, 0 m)) }
+// How sharply it turns, as one over the radius of the bend.
+fn bend_at(z: m) -> 1/m {
+  let a = road(z + 14 m).x
+  let b = road(z).x
+  let c = road(z - 14 m).x
+  let slope = (c - a) / 28 m
+  return abs(a - 2 * b + c) / (14 m * 14 m) / (1 + slope * slope)
+}
+
+world { wind = vec3(3.5 m/s, 0 m/s, 1.5 m/s) }
+
+state {
+  auto = true
+  seat = Seat.Behind
+  hour = Hour.Afternoon
+  music_on = false
+  steering = 0 rad
+  gear = 0
+  clutch = 0 s
+  revs = 900
+  gas = 0
+  driven = 0 m
+  longest = 0 m
+  upset = 0 s
+  sun_height = 31 deg
+  sun_bearing = 296 deg
+}
+keep { longest }
+
+body Land {
+  shape = landscape(hills, 240 m, road, SEAL)
+  material = Tussock
+  steep = Schist
+  high = snow
+  snowline = 1480 m
+  fixed = true
+}
+body Car {
+  shape = box(1.55 m, 0.5 m, 4.1 m)
+  material = steel
+  mass = 960 kg
+  position = on_road(-3000 m, 1.65 m, 0.56 m)
+  facing = heading_at(-3000 m)
+  visible = false
+}
+joint Wheel[4] = wheel(Car, vec3((mod(index, 2) * 2 - 1) * 0.665 m, -0.12 m, if index < 2 then -1.21 m else 1.21 m), 0.315 m, 0.18 m, 38000 N/m, 3300 N*s/m)
+
+fn ratio(n: num) -> num { return if n == 0 then 12.6 else if n == 1 then 7.6 else if n == 2 then 5.2 else 3.8 }
+fn put_back() {
+  let z = Car.position.z
+  Car.position = on_road(z, 1.65 m, 0.7 m)
+  Car.facing = heading_at(z)
+  Car.velocity = vec3(0, 0, 0)
+  Car.spin = vec3(0, 0, 0)
+  upset = 0 s
+  gear = 0
+}
+
+tick {
+  let at = Car.position
+  let to = forward(Car.facing)
+  let fast = dot(Car.velocity, to)
+  if cruise.pressed { auto = not auto }
+  if auto and length(move) > 0.3 { auto = false }
+  if view_.pressed { seat = if seat == Seat.Behind then Seat.Driver else if seat == Seat.Driver then Seat.Bonnet else if seat == Seat.Bonnet then Seat.Roadside else if seat == Seat.Roadside then Seat.Above else Seat.Behind }
+  if time_.pressed { hour = if hour == Hour.Afternoon then Hour.Evening else if hour == Hour.Evening then Hour.Morning else Hour.Afternoon }
+  if radio.pressed { music_on = not music_on; if music_on { play(Radio) } else { stop(Radio) } }
+
+  // The driver: a stick, or a careful chauffeur who looks down the road.
+  var turn = 0 rad
+  var pedal = 0
+  if auto {
+    let way = if to.z > 0 then 1 else -1
+    let far = 7 m + abs(fast) * 0.75 s
+    let aim = inverse(Car.facing) * (on_road(at.z + far * way, -1.65 m * way, 0 m) - at)
+    turn = atan2(2 * BASE * aim.x, aim.x * aim.x + aim.z * aim.z) * 1 rad
+    let bend = max(bend_at(at.z + 18 m * way), max(bend_at(at.z + 45 m * way), bend_at(at.z + 80 m * way)))
+    let safe = min(24 m/s, sqrt(3.4 m/s^2 / max(bend, 0.0005 1/m)))
+    pedal = clamp((safe - fast) * 0.4 s/m, -1, 1)
+  } else {
+    turn = move.x * 30 deg / (1 + abs(fast) / 13 m/s)
+    pedal = move.y
+  }
+  steering = approach(steering, clamp(turn, -32 deg, 32 deg), 1.6 rad/s * dt)
+
+  // The gearbox. It lets go of the engine for a moment at every change.
+  gas = approach(gas, pedal, 5 1/s * dt)
+  revs = max(850, abs(fast) / 0.315 m * ratio(gear) * 9.55 s)
+  clutch = max(0 s, clutch - dt)
+  if clutch == 0 s and gear < 3 and revs > 2700 + 2400 * max(0, gas) { gear += 1; clutch = 0.28 s }
+  if clutch == 0 s and gear > 0 and revs < 1500 + 700 * max(0, gas) { gear -= 1; clutch = 0.2 s }
+  let pull = if clutch > 0 s or revs > REDLINE then 0 N*m else 158 N*m * ratio(gear) * max(0, gas)
+  let back = gas < -0.05 and fast < 1 m/s and not auto
+  for w in Wheel {
+    if w.index < 2 { steer(w, steering) }
+    drive(w, if w.index >= 2 then (if back then gas * 420 N*m else pull / 2) else 0 N*m)
+    brake(w, if gas < -0.05 and not back then -gas * (if w.index < 2 then 1050 N*m else 620 N*m) else if gas < 0.05 then HOLD * 0.2 else 0 N*m)
+  }
+
+  driven += speed(Car) * dt
+  longest = max(longest, driven)
+  upset = if upward(Car.facing).y < 0.35 or (auto and speed(Car) < 0.5 m/s) then upset + dt else 0 s
+  if upset > 3 s { put_back() }
+
+  // The sun glides to where the clock says it should be.
+  sun_height = approach(sun_height, if hour == Hour.Afternoon then 31 deg else if hour == Hour.Evening then 9 deg else 17 deg, 7 deg/s * dt)
+  sun_bearing = approach(sun_bearing, if hour == Hour.Afternoon then 296 deg else if hour == Hour.Evening then 322 deg else 118 deg, 40 deg/s * dt)
+}
+
+view {
+  let at = Car.position
+  let to = Car.facing
+  let paint = "#7c1f16"
+  place(model("coupe.glb", 1.0554 m), steel, at + to * vec3(0, 0.17 m, 0), to, paint)
+  for w in Wheel { place(model("wheel.glb", 0.6324 m), steel, w.position, w.facing * yaw(if mod(w.index, 2) == 0 then 0 deg else 180 deg)) }
+
+  if seat == Seat.Behind { chase(Car, 6.4 m, 1.75 m); lens(34 mm) }
+  if seat == Seat.Driver { camera(at + to * vec3(0.3 m, 0.5 m, 0.42 m), at + to * vec3(0.24 m, 0.34 m, -8 m)); lens(26 mm); aperture(16) }
+  if seat == Seat.Bonnet { camera(at + to * vec3(0, 0.72 m, -0.35 m), at + to * vec3(0, 0.3 m, -14 m)); lens(28 mm) }
+  if seat == Seat.Roadside {
+    // A camera waits at the roadside until the car has gone by, then moves on ahead.
+    let spot = (floor((at.z + 40 m) / 150 m) - 0.5) * 150 m + 35 m
+    let side = if mod(floor(spot / 150 m), 2) == 0 then 7.5 m else -8.5 m
+    let eye = on_road(spot, side, 0 m)
+    camera(vec3(eye.x, land_height(eye.x, eye.z) + 1.1 m, eye.z), at + vec3(0, 0.3 m, 0))
+    lens(clamp(distance(eye, at) * 0.0011, 0.03 m, 0.11 m) + 0 mm)
+  }
+  if seat == Seat.Above { camera(at + vec3(9 m, 26 m, 34 m), at + vec3(0, 0, -16 m)); lens(28 mm) }
+
+  sun(sun_height, sun_bearing)
+  haze(if hour == Hour.Morning then 3.2 else 1.5)
+  clouds(0.42)
+  scatter("tussock", 0.8 m, grassy)
+  scatter("pine", 7 m, forest)
+  scatter("tree", 11 m, beeches)
+  scatter("bush", 5 m, few)
+  scatter("stone", 3.4 m, few)
+
+  // Marker posts along the bends.
+  for i in 0..14 {
+    let z = (floor(at.z / 34 m) + 2 - i) * 34 m
+    if bend_at(z) > 0.0011 1/m {
+      for k in 0..2 {
+        let p = on_road(z, (k * 2 - 1) * 4.7 m, 0 m)
+        let base = vec3(p.x, land_height(p.x, p.z), p.z)
+        place(box(0.1 m, 1 m, 0.025 m), plastic, base + vec3(0, 0.42 m, 0), heading_at(z), "#f1f0ea")
+        place(box(0.104 m, 0.12 m, 0.029 m), plastic, base + vec3(0, 0.74 m, 0), heading_at(z), if k == 0 then "#b3261c" else "#f5f3ec")
+      }
+    }
+  }
+  if sun_height < 15 deg {
+    for k in 0..2 { spot(at + to * vec3((k * 2 - 1) * 0.57 m, 0.05 m, -2.2 m), to * vec3((k * 2 - 1) * 0.03, -0.07, -1), 42 deg, 1400 lm, 3200 K) }
+  }
+  hear(Motor, at, revs / 1000, 0.2 + 0.32 * max(0, gas) + revs / 26000)
+  hear(Air, at, 0.7 + speed(Car) / 60 m/s, clamp(speed(Car) / 60 m/s, 0, 0.6))
+}
+
+hud {
+  stat("Speed", round(speed(Car) * 3.6 s/m), "km/h")
+  stat("Driven", floor(driven / 100 m) / 10, "km")
+  if longest > driven + 100 m { stat("Longest", floor(longest / 100 m) / 10, "km") }
+  if auto and driven < 220 m { hint("Sit back, or push the stick to take the wheel") }
+  else if not auto and driven < 900 m and speed(Car) < 1 m/s { hint("Push up to go. Cruise hands the wheel back") }
+}
+
+sound Motor { engine(4) }
+sound Air { hiss(420 Hz, 2 s, 0.35) }
+music Radio {
+  tempo 82
+  pluck "C4+E4+G4 . G4 E4 A3+C4+E4 . E4 C4 F3+A3+C4 . C4 A3 G3+B3+D4 . D4 B3"
+  bass "C2 _ . G2 A2 _ . E2 F2 _ . C2 G2 _ . D2"
+  pad "C _ _ _ Am _ _ _ F _ _ _ G _ _ _"
+  drums "k . x . o . x . k . x k o . x ."
+}
+
+always "the car stays above the land" { Car.position.y > land_height(Car.position.x, Car.position.z) - 1.2 m }
+always "the car stays near the land" { Car.position.y < land_height(Car.position.x, Car.position.z) + 60 m }
+always "there are four gears" { gear >= 0 and gear <= 3 }
+goal "drive 300 metres" { driven > 300 m }
+goal "take the wheel" { not auto }
+
+playtest "the chauffeur keeps to the lane" {
+  run 40 s
+  expect abs(Car.position.x - road(Car.position.z).x - 1.65 m) < 1.2 m
+  expect driven > 500 m
+}
+playtest "a push on the stick takes the wheel, and it pulls away" {
+  hold move = vec2(0, 1) for 4 s
+  expect not auto
+  expect speed(Car) > 12 m/s
+}
+playtest "the brakes stop it" {
+  hold move = vec2(0, 1) for 4 s
+  hold move = vec2(0, -1) for 2.4 s
+  expect speed(Car) < 2 m/s within 2 s
+}
+playtest "a car on its roof is put back on the road" {
+  run 1 s
+  set Car.facing = roll(180 deg)
+  set Car.position = Car.position + vec3(0, 1 m, 0)
+  run 8 s
+  expect upward(Car.facing).y > 0.8
+}
+explore { bots 40; time 20 s }

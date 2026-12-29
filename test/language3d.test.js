@@ -217,3 +217,16 @@ always "a" { true }
   assert.ok(Math.abs(Math.hypot(corner[0] - 0.05, corner[1] - 3.5, corner[2]) - 1.5) < 0.15, `corner at ${corner}`);
   assert.ok(corner[2] > 0.3, 'the wind carries it');
 });
+
+test('a function can give back something per metre or per second', () => {
+  const p = build(`game "Bend" sketch
+fn bend(radius: m) -> 1/m { return 1 / radius }
+fn turning(way: vec3 1/s) -> 1/s { return length(way) }
+state { k = 0 1/m; spin = 0 1/s }
+tick { k = bend(4 m); spin = turning(vec3(0, 3 1/s, 4 1/s)) }
+`);
+  const sim = createSim(p);
+  sim.step({});
+  assert.equal(sim.state.$k, 0.25);
+  assert.equal(sim.state.$spin, 5);
+});
