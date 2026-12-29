@@ -661,6 +661,7 @@ vec3 shine(Surface s, vec3 p, vec3 v, float softness, float sheen, float thin, f
 #endif
     o.soft += light * there * (max(0.0, around) * min(1.0, softness * 60.0) * vec3(1.0, 0.45, 0.3) + back * thin * 0.9) / PI;
   }
+  if (thin > 0.0) o.shiny *= 0.12; // leaves shade each other's glints
   if (sheen > 0.0) { float x = 1.0 - nv; o.soft += light * seen * clamp(dot(n, uSunDir), 0.0, 1.0) * x * x * x * sheen / PI; }
   for (int i = 0; i < uLamps; i++) {
     vec3 d = uLampAt[i].xyz - p;
@@ -880,7 +881,7 @@ Surface surface(float speck) {
   Surface s; s.glow = vec3(0.0); s.metal = 0.0;
   int part = int(floor(vSkin.w)); float shade = fract(vSkin.w) * 2.0;
   vec4 leaf = vec4(1.0);
-  if (part == 1) { leaf = texture(uLeaves, vSkin.xy); if (leaf.a < 0.32 + 0.3 * speck) discard; }
+  if (part == 1) { leaf = texture(uLeaves, vSkin.xy); if (leaf.a < 0.3 + 0.4 * speck) discard; }
   s.color = min(plantColor(vSkin, vOwn, leaf, vPlace), vec3(0.95));
   vec3 n = normalize(vNormal);
   if (part == 3) {
@@ -892,7 +893,7 @@ Surface surface(float speck) {
     float lichen = smoothstep(0.62, 0.8, value2(vPlace.xz * 5.0 + vOwn * 40.0) * 0.7 + value2(vPlace.xz * 17.0) * 0.3) * smoothstep(0.1, 0.6, n.y);
     s.color = mix(uPlant * (0.8 + 0.4 * vOwn) * c.rgb * (255.0 / 128.0), vec3(0.42, 0.42, 0.30), lichen * 0.6);
     n = normalize(n + b * 0.8); s.rough = 0.92; s.shade = d.w * shade;
-  } else if (part == 1) { if (dot(n, uEye - vWorld) < 0.0) n = normalize(n - 1.4 * dot(n, normalize(uEye - vWorld)) * normalize(uEye - vWorld)); s.rough = 0.62; s.shade = mix(0.42, 1.0, shade); }
+  } else if (part == 1) { if (dot(n, uEye - vWorld) < 0.0) n = normalize(n - 1.4 * dot(n, normalize(uEye - vWorld)) * normalize(uEye - vWorld)); s.rough = 0.62; s.shade = mix(0.5, 1.0, shade); }
   else if (part == 2) { s.rough = 0.6; s.shade = mix(0.3, 1.0, shade); }
   else { s.rough = 0.95; s.shade = 0.85; }
   s.normal = n;

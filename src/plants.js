@@ -65,15 +65,15 @@ function pine(seed, fine) {
   const r = dice(seed);
   const b = builder();
   const tall = r(9, 13);
-  const wide = tall * r(0.17, 0.225);
+  const wide = tall * r(0.2, 0.27);
   const lean = [r(-0.15, 0.15), r(-0.15, 0.15)];
   const middle = (y) => [lean[0] * (y / tall) ** 2, y, lean[1] * (y / tall) ** 2];
   b.tube([0, 0.03, 0.3, 0.65, 0.97].map((k) => [middle(tall * k - 0.3), 0.021 * tall * (1.12 - k) + (k === 0 ? 0.08 : 0)]), fine ? 8 : 4, (k) => k * k * 0.5);
-  const rings = fine ? 19 : 11;
+  const rings = fine ? 25 : 12;
   for (let k = 0; k < rings; k++) {
     const y0 = 0.09 + 0.89 * (k / (rings - 1)) ** 0.92;
-    const reach = wide * (1 - y0) ** 0.78 * (k < 2 ? 0.8 : 1) + 0.16;
-    const n = fine ? max(4, floor(8 - y0 * 3.6)) : max(3, floor(5.4 - y0 * 2));
+    const reach = wide * (1 - y0) ** 0.8 * (k < 2 ? 0.8 : 1) + 0.2;
+    const n = fine ? max(4, floor(9 - y0 * 4)) : max(3, floor(6 - y0 * 2.4));
     const turn = r(0, 6.3);
     for (let i = 0; i < n; i++) {
       const a = turn + (i / n) * 2 * PI + r(-0.28, 0.28);
@@ -81,8 +81,8 @@ function pine(seed, fine) {
       const side = [-sin(a), 0, cos(a)];
       const long = reach * r(0.72, 1.16);
       const from = middle(tall * (y0 + r(-0.02, 0.02)));
-      const [lift, drop] = [0.1 + y0 * 0.75, 0.62 - y0 * 0.42 + r(-0.08, 0.1)];
-      const across = long * (fine ? 0.36 : 0.5) + 0.14;
+      const [lift, drop] = [0.02 + y0 * 0.8, 0.66 - y0 * 0.4 + r(-0.1, 0.12)];
+      const across = long * (fine ? 0.3 : 0.46) + 0.12;
       const steps = fine ? 3 : 2;
       let last = null;
       for (let s = 0; s <= steps; s++) {
@@ -142,7 +142,7 @@ function tree(seed, fine) {
     const end = [cos(a) * tall * out, tall * (i === n ? 0.84 : r(0.5, 0.74)), sin(a) * tall * out];
     const half = [(top[0] + end[0] * 0.75) / 2 + r(-0.2, 0.2), top[1] + (end[1] - top[1]) * 0.55, (top[2] + end[2] * 0.75) / 2 + r(-0.2, 0.2)];
     b.tube([[top, tall * 0.014], [half, tall * 0.009], [end, tall * 0.003]], fine ? 6 : 3, (k) => 0.1 + k * 0.5);
-    crown(b, r, end, tall * r(0.13, 0.18), fine ? 30 : 9, tall * (fine ? 0.052 : 0.095), middle, reach);
+    crown(b, r, end, tall * r(0.13, 0.18), fine ? 46 : 12, tall * (fine ? 0.05 : 0.095), middle, reach);
   }
   return { ...b.done(), tall: tall * 1.06, wide: tall * 0.5 };
 }
@@ -156,7 +156,7 @@ function bush(seed, fine) {
   }
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * 6.28 + r(-0.4, 0.4);
-    crown(b, r, [cos(a) * size * 0.42, size * r(0.5, 0.85), sin(a) * size * 0.42], size * 0.5, fine ? 18 : 6, size * (fine ? 0.2 : 0.36), [0, size * 0.45, 0], size * 1.1);
+    crown(b, r, [cos(a) * size * 0.42, size * r(0.5, 0.85), sin(a) * size * 0.42], size * 0.5, fine ? 26 : 8, size * (fine ? 0.2 : 0.36), [0, size * 0.45, 0], size * 1.1);
   }
   return { ...b.done(), tall: size * 1.75, wide: size * 1.3 };
 }
@@ -242,7 +242,7 @@ export const PLANTS = {
   pine: { color: '#39502c', bark: '#5b4a3b', reach: 2600, near: [34, 110], steep: 0.72, clear: 5, size: [0.55, 1.25], far: true, green: true, thin: 0.35, variants: [1, 2, 3].map((s) => () => [pine(s * 7, true), pine(s * 7, false)]) },
   tree: { color: '#4d6130', bark: '#6b6156', reach: 1800, near: [34, 110], steep: 0.76, clear: 6, size: [0.65, 1.2], far: true, green: true, thin: 0.6, variants: [1, 2, 3].map((s) => () => [tree(s * 5, true), tree(s * 5, false)]) },
   bush: { color: '#5a6236', bark: '#5f5348', reach: 420, near: [14, 60], steep: 0.7, clear: 1.6, size: [0.6, 1.7], far: true, green: true, thin: 0.5, variants: [1, 2, 3].map((s) => () => [bush(s * 11, true), bush(s * 11, false)]) },
-  tussock: { color: '#b79a55', bark: '#6b5a34', reach: 130, near: [9, 34], steep: 0.62, clear: 0.7, size: [0.6, 1.35], far: false, green: true, thin: 0.45, variants: [1, 2, 3].map((s) => () => [tussock(s, 46, 4, 0.0055), tussock(s, 17, 2, 0.013), tussock(s, 7, 2, 0.032)]) },
+  tussock: { color: '#b79a55', bark: '#6b5a34', reach: 130, near: [9, 34], steep: 0.62, clear: 0.7, size: [0.7, 1.5], far: false, green: true, thin: 0.45, variants: [1, 2, 3].map((s) => () => [tussock(s, 74, 4, 0.0055), tussock(s, 26, 2, 0.013), tussock(s, 10, 2, 0.032)]) },
   stone: { color: '#7d776e', bark: '#7d776e', reach: 260, near: [12, 45], steep: 0.5, clear: 1.2, size: [0.12, 1], far: false, green: false, thin: 0, variants: [1, 2, 3, 4].map((s) => () => [stone(s * 3, 3), stone(s * 3, 2), stone(s * 3, 1)]) },
 };
 
@@ -285,18 +285,18 @@ export function leafPicture(S) {
     }
   };
   for (let pass = 0; pass < 2; pass++) {
-    for (let i = 0; i < 17; i++) {
-      const t = 0.02 + (i / 17) * 0.93;
+    for (let i = 0; i < 12; i++) {
+      const t = 0.02 + (i / 12) * 0.93;
       for (const side of [-1, 1]) {
         const l = S * (0.5 * (1 - t) ** 0.7 * (0.55 + 0.45 * min(1, t * 5)) + 0.035) * r(0.8, 1.06);
         const a = side * r(0.72, 0.98);
         const [x, y] = [t * S, S / 2];
         const [x1, y1] = [x + cos(a) * l, y + sin(a) * l];
-        needles(x, y, min(S - 4, x1), y1, 11 * u, floor(l / (2.6 * u)));
+        needles(x, y, min(S - 4, x1), y1, 9.5 * u, floor(l / (3 * u)));
         line(x, y, min(S - 4, x1), y1, 1.2 * u, 0.6 * u, 0.6, 1, 0, S);
       }
     }
-    needles(0, S / 2, S - 6 * u, S / 2, 13 * u, 90);
+    needles(0, S / 2, S - 6 * u, S / 2, 11 * u, 70);
   }
   line(0, S / 2, S * 0.93, S / 2, 2.4 * u, 0.8 * u, 0.55, 1, 0, S);
   // A spray of small oval leaves on forking twigs.
@@ -305,14 +305,14 @@ export function leafPicture(S) {
     const w = r(0, 0.6);
     for (let k = 0; k < 5; k++) line(x + cos(a) * l * k * 0.2, y + sin(a) * l * k * 0.2, x + cos(a) * l * (k + 1) * 0.2, y + sin(a) * l * (k + 1) * 0.2, l * 0.36 * sin(PI * (0.1 + k * 0.18)), l * 0.36 * sin(PI * (0.1 + (k + 1) * 0.15)), b * (0.9 + 0.05 * k), w, S, W);
   };
-  for (let i = 0; i < 9; i++) {
-    const a = (i / 9) * 2 * PI + r(-0.2, 0.2);
+  for (let i = 0; i < 11; i++) {
+    const a = (i / 11) * 2 * PI + r(-0.2, 0.2);
     const l = S * r(0.3, 0.44);
     const [cx, cy] = [S * 1.5, S / 2];
     line(cx, cy, cx + cos(a) * l, cy + sin(a) * l, 1.6 * u, 0.7 * u, 0.5, 1, S, W);
-    for (let k = 0; k < 20; k++) {
-      const t = r(0.12, 1);
-      leaf(cx + cos(a) * l * t + r(-6, 6) * u, cy + sin(a) * l * t + r(-6, 6) * u, a + r(-1.5, 1.5), r(9, 16) * u);
+    for (let k = 0; k < 22; k++) {
+      const t = Math.sqrt(r(0.03, 1));
+      leaf(cx + cos(a) * l * t + r(-6, 6) * u, cy + sin(a) * l * t + r(-6, 6) * u, a + r(-1.5, 1.5), r(7, 12) * u);
     }
   }
   const out = new Uint8Array(W * S * 4);
