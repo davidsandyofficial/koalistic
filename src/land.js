@@ -196,13 +196,16 @@ export async function writeLand({ cols, rows, cell, heights, credit = '' }) {
   out.set(body, head.length);
   return out;
 }
-export async function readLand(buffer) {
+/** Splits a .land file into what it says about itself and its squeezed heights. */
+export function splitLand(buffer) {
   const bytes = new Uint8Array(buffer);
   const text = new TextDecoder().decode(bytes.subarray(0, 2000));
   const end = text.indexOf('\n', MAGIC.length);
   if (!text.startsWith(MAGIC) || end < 0) throw new Error('this is not a .land file. Make one with koalistic survey');
-  const head = JSON.parse(text.slice(MAGIC.length, end));
-  const packed = await squeeze(bytes.subarray(new TextEncoder().encode(text.slice(0, end + 1)).length), DecompressionStream);
+  return { head: JSON.parse(text.slice(MAGIC.length, end)), body: bytes.subarray(new TextEncoder().encode(text.slice(0, end + 1)).length) };
+}
+/** Turns unsqueezed heights back into metres. */
+export function landFrom(head, packed) {
   const { cols, rows, low, high } = head;
   const n = cols * rows;
   if (!(n > 3 && packed.length === n * 2)) throw new Error('this .land file is damaged');
@@ -216,4 +219,8 @@ export async function readLand(buffer) {
     heights[i] = low + (v / 65535) * (high - low);
   }
   return { ...head, heights };
+}
+export async function readLand(buffer) {
+  const { head, body } = splitLand(buffer);
+  return landFrom(head, await squeeze(body, DecompressionStream));
 }

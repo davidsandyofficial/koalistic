@@ -491,7 +491,7 @@ for (const s of [-1, 1]) {
   solid('leather', seat, [s * 0.3 - 0.25, 0.54, -0.86], [s * 0.3 + 0.25, 1.14, 0.04], 0.02);
 }
 {
-  const [middle, tilt] = [[-0.3, 0.9, 0.12], unit([0, 0.42, -1])];
+  const [middle, tilt] = [[0.3, 0.9, 0.12], unit([0, 0.42, -1])];
   const a = [1, 0, 0];
   const b = cross(tilt, a);
   pipe('wood', along(0, 35, 35, (i) => add(add(middle, a, cos((i / 36) * 2 * PI) * 0.182), b, sin((i / 36) * 2 * PI) * 0.182)), 0.0115, { sides: 8, closed: true });
@@ -500,7 +500,7 @@ for (const s of [-1, 1]) {
   pipe('dark', [middle, add(middle, tilt, -0.4)], 0.018, { sides: 8 });
 }
 for (let i = 0; i < 4; i++) {
-  const at = [-0.46 + i * 0.105 + (i > 1 ? 0.02 : 0), 0.835, 0.293];
+  const at = [0.46 - i * 0.105 - (i > 1 ? 0.02 : 0), 0.835, 0.293];
   const way = unit([0, 0.12, -1]);
   spin('chrome', at, way, [[0.043, 0], [0.046, 0.012], [0.041, 0.014]], 24);
   spin('dark', at, way, [[0.0001, 0.008], [0.042, 0.008]], 24);

@@ -4,7 +4,7 @@
 import { existsSync, readFileSync, statSync, watch } from 'node:fs';
 import { createServer } from 'node:http';
 import { networkInterfaces } from 'node:os';
-import { basename, dirname, join, normalize, sep } from 'node:path';
+import { basename, dirname, join, normalize, sep, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { typeOf } from './build.js';
 import { addRooms } from './relay.js';
@@ -48,7 +48,7 @@ new EventSource('/changes').onmessage = load;
  * @param {{ port?: number, host?: string }} [options]
  */
 export function serve(file, { port = 8000, host = '0.0.0.0' } = {}) {
-  const folder = dirname(file);
+  const folder = resolve(dirname(file)); // so that a bare file name works too
   const waiting = new Set();
   const inside = (base, name) => {
     const path = normalize(join(base, name));
@@ -79,7 +79,7 @@ export function serve(file, { port = 8000, host = '0.0.0.0' } = {}) {
       const found = inside(SRC, path.slice(5));
       if (found) return send('text/javascript; charset=utf-8', readFileSync(found));
     }
-    if (path.startsWith('/files/') && /\.(glb|mp3|wav|ogg|m4a)$/i.test(path)) {
+    if (path.startsWith('/files/') && /\.(glb|land|mp3|wav|ogg|m4a)$/i.test(path)) {
       const found = inside(folder, path.slice(7));
       if (found) return send(typeOf(found), readFileSync(found));
     }
@@ -88,7 +88,7 @@ export function serve(file, { port = 8000, host = '0.0.0.0' } = {}) {
   const rooms = addRooms(server);
   let soon = null;
   const watcher = watch(folder, (_, name) => {
-    if (name && name !== basename(file) && !/\.(glb|mp3|wav|ogg|m4a)$/i.test(name)) return;
+    if (name && name !== basename(file) && !/\.(glb|land|mp3|wav|ogg|m4a)$/i.test(name)) return;
     clearTimeout(soon);
     soon = setTimeout(() => waiting.forEach((r) => r.write('data: changed\n\n')), 120);
   });

@@ -4,6 +4,7 @@
 import { createAudio } from './audio.js';
 import { createSurface } from './canvas.js';
 import { createMatch } from './net.js';
+import { addSurvey, readLand } from './land.js';
 import { createRenderer, qualityNames } from './render.js';
 import { createSim, explain } from './runtime.js';
 import { cameraOf, missingMoves } from './scene.js';
@@ -718,8 +719,9 @@ export function playGame(home, program, { models, loadFile, connect, seed, quali
 export async function loadFiles(program, get) {
   const { readModel, decodePictures } = await import('./glb.js');
   const models = new Map();
-  await Promise.all(program.files.filter((f) => /\.glb$/i.test(f)).map(async (f) => {
-    models.set(f, await decodePictures(readModel(await get(f))));
+  await Promise.all(program.files.map(async (f) => {
+    if (/\.glb$/i.test(f)) models.set(f, await decodePictures(readModel(await get(f))));
+    if (/\.land$/i.test(f)) addSurvey(f, await readLand(await get(f)));
   }));
   return models;
 }

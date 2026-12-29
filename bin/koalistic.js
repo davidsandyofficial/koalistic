@@ -26,6 +26,7 @@ See and hear, without a screen or speakers
   koalistic listen <file.koala> <sound> [out.wav]
 
 Learn from the real world
+  koalistic survey <heights.tif> [out.land] pack real land for survey() (--cell 10 --credit "who")
   koalistic fit <file.koala>              find the values that match a measurement (--write saves them)
 
 For AI agents
@@ -47,6 +48,8 @@ Options
   --save <dir>      save a replay of each bug        (explore)
   --port <n>        default 8000                     (play)
   --relay <url>     where online games meet          (build)
+  --cell <m>        metres between heights           (survey)
+  --credit <text>   who measured the land            (survey)
 
 Exit codes: 0 all good, 1 a problem in the game, 2 a problem with the command.
 
@@ -137,8 +140,8 @@ const { version } = JSON.parse(readFileSync(new URL('../package.json', import.me
 function readArgs(argv) {
   const files = [];
   const options = {};
-  const numeric = { '--bots': 'bots', '--time': 'seconds', '--seed': 'seed', '--at': 'at', '--samples': 'samples', '--port': 'port', '--player': 'player' };
-  const worded = { '--save': 'save', '--watch': 'watch', '--inputs': 'inputs', '--size': 'size', '--eye': 'eye', '--target': 'target', '--relay': 'relay', '--root': 'root' };
+  const numeric = { '--bots': 'bots', '--time': 'seconds', '--seed': 'seed', '--at': 'at', '--samples': 'samples', '--port': 'port', '--player': 'player', '--cell': 'cell' };
+  const worded = { '--save': 'save', '--watch': 'watch', '--inputs': 'inputs', '--size': 'size', '--eye': 'eye', '--target': 'target', '--relay': 'relay', '--root': 'root', '--credit': 'credit' };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (['--ship', '--json', '--2d', '--write'].includes(arg)) options[arg.slice(2)] = true;
@@ -401,6 +404,37 @@ const commands = {
       say(`Tried ${result.tries} versions of ${game.program.name}. It was ${(result.before * 100).toFixed(1)}% off, and now it is ${(result.after * 100).toFixed(1)}% off.`);
       for (const t of game.program.tunes) say(`  ${t.name} = ${Number((result.values[t.name] / t.scale).toPrecision(5))}${t.unit ? ` ${t.unit}` : ''}`);
       say(options.write ? `Saved in ${file}` : 'Add --write to save these in the file.');
+    }
+    return 0;
+  },
+
+  async survey([file, out], options) {
+    if (!file) throw new UsageError('which file has the heights? For example: koalistic survey valley.tif --credit "LINZ, CC BY 4.0"');
+    const { evenOut, readHeights } = await import('../src/survey.js');
+    const { writeLand } = await import('../src/land.js');
+    let bytes;
+    try {
+      bytes = readFileSync(file);
+    } catch (e) {
+      throw new UsageError(`I can't read ${file} (${e.code})`);
+    }
+    let land;
+    try {
+      land = evenOut(readHeights(bytes, basename(file)), { cell: options.cell });
+    } catch (e) {
+      throw new UsageError(`${file}: ${e.message}`);
+    }
+    const to = out ?? `${basename(file).replace(/\.\w+$/, '').toLowerCase().replace(/[^a-z0-9_-]+/g, '-')}.land`;
+    const packed = await writeLand({ ...land, credit: options.credit ?? '' });
+    writeFileSync(to, packed);
+    let [low, high] = [Infinity, -Infinity];
+    for (const h of land.heights) [low, high] = [Math.min(low, h), Math.max(high, h)];
+    const about = { out: to, across: Math.round((land.cols - 1) * land.cell), down: Math.round((land.rows - 1) * land.cell), cell: Number(land.cell.toFixed(2)), low: Math.round(low), high: Math.round(high), bytes: packed.length };
+    if (options.json) report(about);
+    else {
+      say(`Made ${to}: ${about.across} m by ${about.down} m, a height every ${about.cell} m, from ${about.low} m to ${about.high} m up, ${Math.round(packed.length / 1024)} KB`);
+      say(`Use it with: fn hills(x: m, z: m) -> m { return survey("${basename(to)}", x, z) }`);
+      if (!options.credit) say('Most open land data asks for credit. Add it with --credit "who measured it".');
     }
     return 0;
   },

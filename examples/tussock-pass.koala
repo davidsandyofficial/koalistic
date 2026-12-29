@@ -13,7 +13,7 @@ const BASE = 2.42 m // between the axles
 const REDLINE = 5600
 const HOLD = 260 N*m // engine braking
 
-material Tussock { like = grass; color = "#7d7348" }
+material Tussock { like = grass; color = "#716b48" }
 material Schist { like = rock; color = "#7a746c" }
 
 // --- the land ------------------------------------------------------------------------------------
@@ -156,7 +156,7 @@ view {
   for w in Wheel { place(model("wheel.glb", 0.6324 m), steel, w.position, w.facing * yaw(if mod(w.index, 2) == 0 then 0 deg else 180 deg)) }
 
   if seat == Seat.Behind { chase(Car, 6.4 m, 1.75 m); lens(34 mm) }
-  if seat == Seat.Driver { camera(at + to * vec3(0.3 m, 0.5 m, 0.42 m), at + to * vec3(0.24 m, 0.34 m, -8 m)); lens(26 mm); aperture(16) }
+  if seat == Seat.Driver { camera(at + to * vec3(-0.3 m, 0.5 m, 0.42 m), at + to * vec3(-0.24 m, 0.34 m, -8 m)); lens(26 mm); aperture(16) }
   if seat == Seat.Bonnet { camera(at + to * vec3(0, 0.72 m, -0.35 m), at + to * vec3(0, 0.3 m, -14 m)); lens(28 mm) }
   if seat == Seat.Roadside {
     // A camera waits at the roadside until the car has gone by, then moves on ahead.

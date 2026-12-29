@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { compile, createSim } from '../src/index.js';
 import { endlessAt, landHeight, onRoad, readLand, survey, addSurvey, writeLand } from '../src/land.js';
+import { photograph } from '../src/photo.js';
 import { landscape } from '../src/shapes.js';
+import { evenOut, readHeights } from '../src/survey.js';
+import { materialFinder } from '../src/world.js';
 
 const build = (source, options) => {
   const { ok, diagnostics, program } = compile(source, options);
@@ -141,4 +144,53 @@ view { for w in Wheel { place(sphere(0.3 m), rubber, w.position, w.facing) } }
   const auto = pieces.filter((q) => q.shape.kind === 'cylinder' && q.material === 'rubber');
   auto.forEach((q, i) => q.position.forEach((v, k) => assert.ok(Math.abs(v - drawn[i].position[k]) < 1e-9)));
   assert.ok(sim.state.$far > 1.2 && sim.state.$far < 1.6);
+});
+
+// Made by another program (tifffile), packed with LZW and stored as fractions a byte at a time.
+const TIFF = 'SUkqAAgAAAAQAAABBAABAAAAEgAAAAEBBAABAAAADgAAAAIBAwABAAAAIAAAAAMBAwABAAAABQAAAAYBAwABAAAAAQAAABEBBAABAAAAMAEAABUBAwABAAAAAQAAABYBBAABAAAADgAAABcBBAABAAAA1gEAABoBBQABAAAAzgAAABsBBQABAAAA1gAAACgBAwABAAAAAQAAAD0BAwABAAAAAwAAAFMBAwABAAAAAwAAAA6DDAADAAAA3gAAAIKEDAAGAAAA9gAAAAAAAAABAAAAAQAAAAEAAAABAAAAAAAAAAAAFEAAAAAAAAAUQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIBPMkEAAAAAeHRTQQAAAAAAAAAAAAAAAAAAAAAAAIAQgBA4JBYNA0MBgMBAGAH+/H2+X0+X2/X+AAGBSIi2mdk4eCOR1erS8yXIjk0zXStEiPWiR36Kw6mQSTWEK1sRnQ9Tk34FB6BBEXCoZDohEopFowBR/HI9IJFJJNKJVLJdMJlNJtOJ1PJ9QbAkKJDYfEYnFYvGR1To/IZHJZPKZXLZfMZnNZvOZ3PZ/YIOlbHRrNSbSBRrbKhb6ncqtdazeK5e6/foOmsDZaRaKWMMRbqlcardKxd63eq9fcpBE/l6PZ6VGRXnajcKpc6vdq1ea7fNTBlJrMHmoyJtlitBtsdpN1ktRvVTwMzrwKIeLn9rjdHucjp4GAYJF7ArqJ3gA/eD0g5HAYTh4Iy/xuvdA4/wsjjNkNNvPJ37AswMAoBAEhx/H66LCguRYSB29gRhINTrMYlplBG+hHCaETSt2nz9oK8CDlwAwBgE8kCH21zCgkIp1QW9oSCuIDaQiTw0wo+omkIdbltPDkOqAXoBxFAR/n8fyjuEAoGmLFcGRca4jsW0MZxrCxCFMA7tp6Ia/Q8ghgSBEaBwIfsCyOBEVRZBormuV5wuOlkpQrG5THCKL8m/LSwS4gZhS/IUiH4fqIOkQczyZNRXjDNxIzhG0qzpOyAg';
+
+test('height files from other programs can be read', () => {
+  const tiff = readHeights(Buffer.from(TIFF, 'base64'), 'tiny.tif');
+  assert.deepEqual([tiff.cols, tiff.rows, tiff.dx, tiff.dz], [18, 14, 5, 5]);
+  tiff.heights.forEach((h, i) => assert.ok(Math.abs(h - (100 + 10 * Math.sin((i % 18) / 3) + Math.floor(i / 18) * 2.5)) < 1e-4));
+  const grid = readHeights(Buffer.from('ncols 4\nnrows 4\nxllcorner 0\nyllcorner 0\ncellsize 10\nNODATA_value -9999\n1 2 3 4\n2 -9999 4 5\n3 4 5 6\n4 5 6 7\n'), 'a.asc');
+  assert.equal(grid.heights[5], 3, 'a hole is filled from around it');
+  const tile = Buffer.alloc(11 * 11 * 2);
+  for (let i = 0; i < 121; i++) tile.writeInt16BE(i, i * 2);
+  const hgt = readHeights(tile, 'S44E169.hgt');
+  assert.ok(hgt.dx < hgt.dz && Math.abs(hgt.dx / hgt.dz - Math.cos((43.5 * Math.PI) / 180)) < 0.001, 'degrees get narrower away from the equator');
+  assert.throws(() => readHeights(Buffer.from('hello there'), 'a.txt'), /GeoTIFF/);
+});
+
+test('heights are spaced evenly, in square cells', () => {
+  const heights = Float32Array.from({ length: 40 * 30 }, (_, i) => (i % 40) * 3 + Math.floor(i / 40) * 8);
+  const land = evenOut({ cols: 40, rows: 30, dx: 3, dz: 8, heights }, { cell: 10 });
+  assert.equal(land.cell, 10);
+  // The slope is one metre up for every metre along, both ways.
+  const at = (i, j) => land.heights[j * land.cols + i];
+  assert.ok(Math.abs(at(5, 5) - at(4, 5) - 10) < 0.01);
+  assert.ok(Math.abs(at(5, 6) - at(5, 5) - 10) < 0.01);
+});
+
+test('photo mode shows endless land, its road and what grows on it', async () => {
+  const p = build(`${DRIVE}fn thick(x: m, z: m) -> num { return 0.9 }
+view {
+  let z = Ball.position.z
+  camera(vec3(across(z) + 1 m, land_height(across(z), z) + 2.5 m, z + 6 m), vec3(across(z - 20 m), land_height(across(z), z) + 1 m, z - 20 m))
+  sun(40 deg, 200 deg)
+  scatter("tussock", 1 m, thick, "#b0a060")
+  scatter("pine", 9 m, thick)
+}`);
+  const sim = createSim(p);
+  for (let i = 0; i < 30; i++) sim.step({});
+  const scene = sim.scene();
+  assert.deepEqual(scene.scatter.map((s) => s.kind), ['tussock', 'pine']);
+  const png = await photograph(scene, materialFinder(p), { width: 32, height: 20, samples: 1 });
+  assert.equal(Buffer.from(png).subarray(1, 4).toString(), 'PNG');
+});
+
+test('scatter only spreads things it knows', () => {
+  const game = (kind) => codes(`${DRIVE}view { scatter("${kind}", 5 m) }`);
+  assert.deepEqual(game('pine'), []);
+  assert.deepEqual(game('pines'), ['14 K101']);
 });
