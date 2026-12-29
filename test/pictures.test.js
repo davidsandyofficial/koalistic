@@ -90,3 +90,38 @@ view { camera(vec3(0 m, 1 m, 2.4 m), vec3(0 m, 1 m, 0 m)); sun(50 deg, 180 deg) 
   const blind = await shoot(bytes('webp'), 'image/webp');
   assert.match(blind.notes.join(' '), /poster\.glb.*WebP/);
 });
+
+test('a model packed with meshoptimizer is the same as the plain one', () => {
+  const stored = JSON.parse(readFileSync(new URL('./data/models.json', import.meta.url), 'utf8'));
+  const [plain, packed] = ['plain', 'packed'].map((k) => readModel(Buffer.from(stored[k], 'base64')));
+  assert.ok(Buffer.from(stored.packed, 'base64').toString('latin1').includes('EXT_meshopt_compression'));
+  assert.equal(packed.parts[0].mesh.index.length, plain.parts[0].mesh.index.length);
+  // The corners may come in another order, so they are matched by the closest one.
+  const [a, b] = [plain, packed].map((m) => m.parts[0].mesh.data);
+  let worst = 0;
+  for (let i = 0; i < a.length; i += 8) {
+    let best = Infinity;
+    for (let j = 0; j < b.length; j += 8) best = Math.min(best, Math.hypot(...[0, 1, 2, 6, 7].map((k) => a[i + k] - b[j + k])));
+    worst = Math.max(worst, best);
+  }
+  assert.ok(worst < 0.002, `off by ${worst}`);
+});
+
+test('a moving figure is photographed in the middle of its movement', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'koala-'));
+  const slide = readModel(poster(bytes('png'), 'image/png'));
+  slide.clips = { Rise: {} };
+  slide.pose = (name, at) => slide.parts.map((p) => p.mesh.data.map((v, i) => (i % 8 === 1 ? v + at : v)));
+  writeFileSync(join(folder, 'poster.glb'), poster(bytes('png'), 'image/png'));
+  const game = open(`game "Rise" sketch
+rate 60 Hz
+body Wall { shape = model("poster.glb", 2 m); material = plastic; position = vec3(0 m, 1 m, 0 m); facing = yaw(180 deg); fixed = true }
+tick {}
+view { animate(Wall, "Rise", time * 8); camera(vec3(0 m, 1 m, 2.4 m), vec3(0 m, 1 m, 0 m)); sun(50 deg, 180 deg) }`, { folder });
+  game.models.set('poster.glb', slide);
+  const early = decodePicture((await look(game, { at: 0, width: 24, height: 16, samples: 4 })).png);
+  const late = decodePicture((await look(game, { at: 0.5, width: 24, height: 16, samples: 4 })).png);
+  let changed = 0;
+  for (let i = 0; i < early.data.length; i += 4) if (Math.abs(early.data[i] - late.data[i]) > 40) changed++;
+  assert.ok(changed > 60, `${changed} of ${early.data.length / 4} pixels changed`);
+});

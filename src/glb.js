@@ -1,6 +1,8 @@
 // Reads 3D models saved as .glb (binary glTF 2.0): shapes, colours, pictures, bones and
 // movements. It also wraps each part in a simple solid, so models can be bumped into.
 
+import { unpack } from './unpack.js';
+
 const COUNT = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
 const KIND = { 5120: Int8Array, 5121: Uint8Array, 5122: Int16Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array };
 const MOST = { 5120: 127, 5121: 255, 5122: 32767, 5123: 65535 };
@@ -42,22 +44,32 @@ export function readModel(bytes) {
     at += 8 + size;
   }
   if (!json) throw new Error('this .glb model is damaged');
-  const hard = (json.extensionsRequired ?? []).filter((e) => !['KHR_materials_unlit', 'KHR_texture_transform', 'EXT_texture_webp'].includes(e));
+  // Everything else a model can ask for (lamps, special varnishes and so on) can be left out without harm.
+  const hard = (json.extensionsRequired ?? []).filter((e) => ['KHR_draco_mesh_compression', 'KHR_texture_basisu'].includes(e));
   if (hard.length) throw new Error(`this model is compressed in a way Koalistic can't read (${hard.join(', ')}). Export it again without compression`);
 
+  const unpacked = new Map();
+  /** The bytes of one stretch of the file, and where in them it begins. */
+  const stretch = (i) => {
+    const b = json.bufferViews[i];
+    const small = b.extensions?.EXT_meshopt_compression ?? b.extensions?.KHR_meshopt_compression;
+    if (!small) return [bin, b.byteOffset ?? 0, b.byteStride];
+    if (!unpacked.has(i)) unpacked.set(i, unpack(small, bin.slice(small.byteOffset ?? 0, (small.byteOffset ?? 0) + small.byteLength)));
+    return [unpacked.get(i), 0, b.byteStride ?? small.byteStride];
+  };
   const read = (i) => {
     const a = json.accessors[i];
     const n = COUNT[a.type];
     const Type = KIND[a.componentType];
     const out = new Float32Array(a.count * n);
     const fill = (viewIndex, offset, count, put) => {
-      const b = json.bufferViews[viewIndex];
+      const [store, first, gap] = stretch(viewIndex);
       const each = Type.BYTES_PER_ELEMENT * n;
-      const stride = b.byteStride ?? each;
-      const start = (b.byteOffset ?? 0) + offset;
+      const stride = gap ?? each;
+      const start = first + offset;
       for (let k = 0; k < count; k++) {
         const from = start + k * stride;
-        const part = new Type(bin.slice(from, from + each).buffer);
+        const part = new Type(store.slice(from, from + each).buffer);
         put(k, part);
       }
     };
@@ -66,10 +78,10 @@ export function readModel(bytes) {
     if (a.sparse) {
       const { indices, values, count } = a.sparse;
       const where = [];
-      const b = json.bufferViews[indices.bufferView];
+      const [store, first] = stretch(indices.bufferView);
       const I = KIND[indices.componentType];
-      const start = (b.byteOffset ?? 0) + (indices.byteOffset ?? 0);
-      where.push(...new I(bin.slice(start, start + count * I.BYTES_PER_ELEMENT).buffer));
+      const start = first + (indices.byteOffset ?? 0);
+      for (const v of new I(store.slice(start, start + count * I.BYTES_PER_ELEMENT).buffer)) where.push(v);
       fill(values.bufferView, values.byteOffset ?? 0, count, (k, p) => { for (let j = 0; j < n; j++) out[where[k] * n + j] = p[j] * scale; });
     }
     return out;
@@ -87,7 +99,8 @@ export function readModel(bytes) {
   };
   const lookOf = (i) => {
     const m = json.materials?.[i] ?? {};
-    const p = m.pbrMetallicRoughness ?? {};
+    const old = m.extensions?.KHR_materials_pbrSpecularGlossiness; // how shine was described before
+    const p = old ? { baseColorFactor: old.diffuseFactor, baseColorTexture: old.diffuseTexture, roughnessFactor: 1 - (old.glossinessFactor ?? 1) * 0.7, metallicFactor: 0 } : m.pbrMetallicRoughness ?? {};
     const glow = m.extensions?.KHR_materials_emissive_strength?.emissiveStrength ?? 1;
     const coat = m.extensions?.KHR_materials_clearcoat;
     const alpha = p.baseColorFactor?.[3] ?? 1;
@@ -122,6 +135,20 @@ export function readModel(bytes) {
   const skins = (json.skins ?? []).map((s) => ({ joints: s.joints, back: s.inverseBindMatrices === undefined ? null : read(s.inverseBindMatrices) }));
   const bones = (skin, world) => skin.joints.map((j, i) => (skin.back ? times(world[j], Array.from(skin.back.subarray(i * 16, i * 16 + 16))) : world[j]));
 
+  /** Where pictures lie on a surface, when the file moves or stretches them. */
+  const laid = (uv, i) => {
+    const m = json.materials?.[i] ?? {};
+    const t = (m.pbrMetallicRoughness?.baseColorTexture ?? m.normalTexture ?? m.pbrMetallicRoughness?.metallicRoughnessTexture)?.extensions?.KHR_texture_transform;
+    if (!t) return uv;
+    const { offset = [0, 0], rotation = 0, scale = [1, 1] } = t;
+    const [s, c] = [Math.sin(rotation), Math.cos(rotation)];
+    for (let k = 0; k < uv.length; k += 2) {
+      const [u, v] = [uv[k] * scale[0], uv[k + 1] * scale[1]];
+      [uv[k], uv[k + 1]] = [c * u + s * v + offset[0], c * v - s * u + offset[1]];
+    }
+    return uv;
+  };
+
   const parts = [];
   nodes.forEach((n, i) => {
     if (n.mesh === undefined) return;
@@ -133,7 +160,7 @@ export function readModel(bytes) {
       parts.push({
         node: i, count, index, place,
         normal: prim.attributes.NORMAL === undefined ? smooth(place, index) : read(prim.attributes.NORMAL),
-        uv: prim.attributes.TEXCOORD_0 === undefined ? new Float32Array(count * 2) : read(prim.attributes.TEXCOORD_0),
+        uv: prim.attributes.TEXCOORD_0 === undefined ? new Float32Array(count * 2) : laid(read(prim.attributes.TEXCOORD_0), prim.material),
         joints: prim.attributes.JOINTS_0 === undefined ? null : read(prim.attributes.JOINTS_0),
         weights: prim.attributes.WEIGHTS_0 === undefined ? null : read(prim.attributes.WEIGHTS_0),
         skin: n.skin === undefined ? null : skins[n.skin],
@@ -261,7 +288,8 @@ const cornersOf = (d) => {
  * furthest in many directions, then finds every plane with all of them on one side.
  */
 export function wrapUp(points) {
-  const size = Math.max(1e-6, ...[0, 1, 2].map((k) => Math.max(...points.map((p) => p[k])) - Math.min(...points.map((p) => p[k]))));
+  const most = (k, way) => points.reduce((m, p) => Math.max(m, p[k] * way), -Infinity);
+  const size = Math.max(1e-6, ...[0, 1, 2].map((k) => most(k, 1) + most(k, -1)));
   const keep = [];
   const N = 20;
   const ways = Array.from({ length: N }, (_, i) => {
