@@ -38,6 +38,17 @@ ${where === 'top' ? code : `${where} { ${code} }`}
   }
 });
 
+test('the land in the reference compiles and holds things up', async () => {
+  const { LAND_EXAMPLE } = await import('../src/guide.js');
+  const { diagnostics, program } = compile(`game "Piece" ship
+${LAND_EXAMPLE}
+body Ball { shape = sphere(0.5 m); material = rubber; position = vec3(road(0 m).x, land_height(road(0 m).x, 0 m) + 1 m, 0 m) }
+always "it stays on top" { Ball.position.y > land_height(Ball.position.x, Ball.position.z) }
+`);
+  assert.deepEqual(diagnostics, []);
+  assert.deepEqual(explore(program, { bots: 2, seconds: 5 }).bugs, []);
+});
+
 test('the generated docs are up to date', async () => {
   const { written } = await import('../scripts/write-docs.js');
   for (const [name, text] of Object.entries(written())) assert.ok(read(name) === text, `${name} is out of date. Run npm run docs`);

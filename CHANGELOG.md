@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.3.0 (2026-12-29)
+
+Games can now have endless land. The new example, Tussock Pass, is a drive through mountains that never runs out.
+
+**Endless land**
+- `landscape(hills, 200 m, road, 7 m)`: you write the big shapes, and the engine carves gullies, lays the road and works out only what is near
+- `steep`, `high` and `snowline` say what shows on cliffs and peaks
+- Hills shade the valley, dim the haze in front of them and show up in shiny paint
+- `scatter("pine", 7 m, forest)` spreads trees, bushes, tussock and stones, drawn in more detail the closer they are
+- `land_height(x, z)` and `ridges(x, z)`
+- `koalistic survey` packs real height data (GeoTIFF, .asc and .hgt) for `survey("valley.land", x, z)`
+
+**Cars and models**
+- Windows, clear coat and repaintable bodywork in `.glb` models
+- `position` and `facing` on joints, so a game can draw its own wheels
+- An original classic car, `examples/coupe.glb`, free to use under the MIT licence
+
+**The language**
+- `1/m` and `1/s` work as types: `fn bend(z: m) -> 1/m`
+- Error K306: land shaped by something the graphics card can't work out
+
+**Fixed**
+- `koalistic play game.koala` now finds models and sounds when you're already in the game's folder
+- Photo mode works with models on computers with more than one processor core
+
 ## 0.2.0 (2026-12-29)
 
 Koalistic is now a 3D game engine as well as a language. Games written for 0.1 still work.

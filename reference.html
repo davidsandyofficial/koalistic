@@ -35,13 +35,15 @@
 </header>
 <main class="wrap guide">
 <h1>Koalistic reference</h1>
-<p>Everything in version 0.2.0, written from the same tables the compiler uses. New here? Start with the <a href="guide.html">guide</a>. Working with a coding agent? Give it <a href="llms.txt">llms.txt</a>, which is this page as plain text.</p>
+<p>Everything in version 0.3.0, written from the same tables the compiler uses. New here? Start with the <a href="guide.html">guide</a>. Working with a coding agent? Give it <a href="llms.txt">llms.txt</a>, which is this page as plain text.</p>
 <ul class="toc">
   <li><a href="#rules-of-the-language">Rules of the language</a></li>
   <li><a href="#sections">Sections</a></li>
   <li><a href="#bodies">Bodies</a></li>
   <li><a href="#the-world-block">The world block</a></li>
   <li><a href="#shapes">Shapes</a></li>
+  <li><a href="#endless-land">Endless land</a></li>
+  <li><a href="#real-land">Real land</a></li>
   <li><a href="#materials">Materials</a></li>
   <li><a href="#joints">Joints</a></li>
   <li><a href="#acting-on-the-world-tick-only">Acting on the world (tick only)</a></li>
@@ -104,6 +106,9 @@
 <li><code>ghost</code> (bool): true to notice touches without blocking anything</li>
 <li><code>active</code> (bool): false takes it out of the world; true puts it back</li>
 <li><code>visible</code> (bool): false hides it but keeps it solid</li>
+<li><code>steep</code> (material): for land: what shows where it is steep, such as rock</li>
+<li><code>high</code> (material): for land: what lies above the snow line, such as snow</li>
+<li><code>snowline</code> (m): for land: the height where <code>high</code> begins</li>
 <li><code>color</code> (color): paints it, instead of the material's own colour</li>
 </ul>
 <h2 id="the-world-block">The world block</h2>
@@ -124,9 +129,41 @@
 <li><code>cone(radius: m, height: m) -&gt; shape</code>: an upright cone</li>
 <li><code>ground() -&gt; shape</code>: endless flat ground</li>
 <li><code>terrain(height: fn, across: m, cell: m) -&gt; shape</code>: land from a function fn hills(x: m, z: m) -&gt; m</li>
+<li><code>landscape(height: fn, erosion?: m, route?: route, width?: m) -&gt; shape</code>: endless land with real-looking mountains. The function gives the big shapes; erosion is how deep the gullies cut. A route, fn road(z: m) -&gt; vec2 m, gives how far across and how high a road runs at each z</li>
 <li><code>compound(shape: shape, offset: vec3 m, ...pairs) -&gt; shape</code>: several shapes stuck together, each with an offset</li>
 <li><code>model(file: text, tall: m) -&gt; shape</code>: a .glb 3D model, scaled to this height</li>
 </ul>
+
+<h2 id="endless-land">Endless land</h2>
+<p><code>landscape</code> makes land that never ends, for driving, flying and exploring. You write the big shapes as a function; the engine carves the gullies, lays the road, and works out only what is near.</p>
+<pre>fn road(z: m) -&gt; vec2 m { return vec2(90 m * noise(z / 600 m), 12 m * noise(z / 500 m, 4)) }
+fn hills(x: m, z: m) -&gt; m {
+  let d = max(0 m, abs(x) - 200 m)
+  return road(z).y + ease(clamp(d / 1800 m, 0, 1)) * (200 m + 1400 m * ridges(x / 2000 m, z / 2000 m))
+}
+fn forest(x: m, z: m) -&gt; num { return clamp(noise(x / 250 m, z / 250 m) * 3, 0, 1) }
+body Land {
+  shape = landscape(hills, 200 m, road, 7 m)
+  material = grass
+  steep = rock
+  high = snow
+  snowline = 1000 m
+  fixed = true
+}
+view { scatter("pine", 7 m, forest); scatter("tussock", 0.8 m) }</pre>
+<ul>
+<li>The height function gives valleys and mountains, not details. Erosion then cuts gullies up to that deep, on steep ground only, so flat ground stays as you made it. 100 m to 250 m suits real mountains.</li>
+<li><code>ridges(x, z)</code> has sharp crests, for mountain chains. <code>noise(x, z)</code> rolls. Divide by the size you want: <code>x / 2000 m</code> gives mountains about two kilometres apart. Add a third number to get a different pattern.</li>
+<li>A route says how far across (x) and how high (y) the middle of the road is at each z. The land bends to meet it, and tyres grip its seal and gravel differently. Because it goes by z, a road can wind but never turn back or fork.</li>
+<li>These functions, and the ones given to <code>scatter</code>, run on the graphics card too. They can only use their own x and z, consts, maths and other such functions. Anything else is error K306.</li>
+<li><code>land_height(x, z)</code> gives the finished height, in tick, view and rules. In starting values it works for bodies declared below the land: <code>position = vec3(5 m, land_height(5 m, 0 m) + 1 m, 0 m)</code>.</li>
+<li><code>scatter</code> is for looks. Its trees and stones keep off the road, off cliffs and below the snow, and nothing bumps into them. For a rock you can hit, declare a body.</li>
+<li>A game draws one landscape. Use kilometres freely: it stays exact near the camera however far you go.</li>
+</ul>
+<h2 id="real-land">Real land</h2>
+<p><code>koalistic survey valley.tif --credit "LINZ, CC BY 4.0"</code> packs measured heights into a small <code>.land</code> file. It reads GeoTIFF, ESRI ASCII grids (.asc) and SRTM tiles (.hgt). Then use it as the shape, or mix it with your own:</p>
+<pre>fn hills(x: m, z: m) -&gt; m { return survey("valley.land", x, z) }</pre>
+<p>The middle of the survey is at 0, 0, east is x and south is z. Past its edge the land runs back the way it came. Set the erosion to 0 m, since real land has its gullies already. Many countries give their height data away; keep the credit they ask for.</p>
 
 <h2 id="materials">Materials</h2>
 <p>One word decides how a thing weighs, slides, bounces, sounds and looks.</p>
@@ -193,6 +230,8 @@
 <li><code>slip</code> (num): how much a tyre slides; over about 0.15 it squeals</li>
 <li><code>squash</code> (m): how far a wheel's spring is pressed in</li>
 <li><code>broken</code> (bool): true after cut()</li>
+<li><code>position</code> (vec3 m): where it is; for a wheel, the middle of the hub</li>
+<li><code>facing</code> (rot): which way it is turned; a wheel includes its steering and rolling</li>
 </ul>
 
 <h2 id="acting-on-the-world-tick-only">Acting on the world (tick only)</h2>
@@ -221,6 +260,7 @@
 <li><code>sees(from: vec3 m, b: body, skip?: body) -&gt; bool</code>: can this point see the body with nothing in the way?</li>
 <li><code>way(from: vec3 m, to: vec3 m, clearance?: m) -&gt; vec3 num</code>: the direction to walk to get there around fixed bodies; zero when there is no way</li>
 <li><code>water_height(at: vec3 m) -&gt; m</code>: height of the water surface there, waves included</li>
+<li><code>land_height(x: m, z: m) -&gt; m</code>: height of the land there, erosion and road included</li>
 <li><code>every(gap: s) -&gt; bool</code>: true on one tick in each gap: if every(2 s) { ... }</li>
 </ul>
 
@@ -242,6 +282,7 @@
 <li><code>spot(at: vec3 m, direction: vec3 any, spread: angle, power: lm, warmth?: K)</code>: a spotlight</li>
 <li><code>place(shape: shape, material: material, at: vec3 m, facing?: rot, color?: color)</code>: draws something that has no physics</li>
 <li><code>animate(b: body, clip: words, at: s)</code>: plays a movement stored in a model, such as "Run"; pass time to loop it. Movements without a name are "clip 1", "clip 2" and so on</li>
+<li><code>scatter(kind: text, spacing: m, where?: spread, color?: color)</code>: spreads "pine", "tree", "bush", "tussock" or "stone" over a landscape, only for looks. A function, fn forest(x: m, z: m) -&gt; num, says how much of each place they fill, 0 to 1</li>
 <li><code>tag(at: vec3 m, ...)</code>: text that floats in the world, such as a name</li>
 <li><code>smoke(at: vec3 m, amount: num)</code>: smoke from a point while it is called</li>
 <li><code>fire(at: vec3 m, size: m)</code>: a flame with light and smoke</li>
@@ -303,8 +344,10 @@
 <li><code>pow(x: num, power: num) -&gt; num</code>: x to any power; x^2 is quicker for whole powers</li>
 <li><code>asin(x: num) -&gt; num</code>: the angle whose sine is x</li>
 <li><code>acos(x: num) -&gt; num</code>: the angle whose cosine is x</li>
+<li><code>ridges(x: num, y: num, z?: num) -&gt; num</code>: like noise, but with sharp crests: 1 along a ridge, falling to 0 between. Good for mountains</li>
 <li><code>ease(x: num) -&gt; num</code>: turns 0 to 1 into a smooth start and stop</li>
 <li><code>noise(x: num, y?: num, z?: num) -&gt; num</code>: smooth random hills from about -1 to 1, the same every time</li>
+<li><code>survey(file: text, x: m, z: m) -&gt; m</code>: height of real land from a .land file, with its middle at 0, 0. Make the file with koalistic survey</li>
 <li><code>rgb(r: num, g: num, b: num) -&gt; color</code>: a colour from three numbers from 0 to 1</li>
 <li><code>turn(axis: vec3 num, angle: angle) -&gt; rot</code>: a rotation about any axis</li>
 <li><code>yaw(angle: angle) -&gt; rot</code>: turns left (about up)</li>
@@ -331,6 +374,7 @@
 <li>K302: a function that ends up calling itself</li>
 <li>K303: something used in a block where it isn't allowed</li>
 <li>K305: an input that doesn't say whose it is</li>
+<li>K306: land shaped by something the graphics card can't work out</li>
 <li>K401: ship mode without a rule or playtest</li>
 </ul>
 <p>Most errors come with the fix. <code>koalistic fix</code> applies the safe ones.</p>

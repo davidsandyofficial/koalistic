@@ -147,10 +147,52 @@ export const ERRORS = [
   ['K305', 'an input that doesn\'t say whose it is'], ['K306', 'land shaped by something the graphics card can\'t work out'], ['K401', 'ship mode without a rule or playtest'],
 ];
 
+export const LAND_EXAMPLE = `fn road(z: m) -> vec2 m { return vec2(90 m * noise(z / 600 m), 12 m * noise(z / 500 m, 4)) }
+fn hills(x: m, z: m) -> m {
+  let d = max(0 m, abs(x) - 200 m)
+  return road(z).y + ease(clamp(d / 1800 m, 0, 1)) * (200 m + 1400 m * ridges(x / 2000 m, z / 2000 m))
+}
+fn forest(x: m, z: m) -> num { return clamp(noise(x / 250 m, z / 250 m) * 3, 0, 1) }
+body Land {
+  shape = landscape(hills, 200 m, road, 7 m)
+  material = grass
+  steep = rock
+  high = snow
+  snowline = 1000 m
+  fixed = true
+}
+view { scatter("pine", 7 m, forest); scatter("tussock", 0.8 m) }`;
+const LAND = `## Endless land
+
+\`landscape\` makes land that never ends, for driving, flying and exploring. You write the big shapes as a function; the engine carves the gullies, lays the road, and works out only what is near.
+
+\`\`\`
+${LAND_EXAMPLE}
+\`\`\`
+
+- The height function gives valleys and mountains, not details. Erosion then cuts gullies up to that deep, on steep ground only, so flat ground stays as you made it. 100 m to 250 m suits real mountains.
+- \`ridges(x, z)\` has sharp crests, for mountain chains. \`noise(x, z)\` rolls. Divide by the size you want: \`x / 2000 m\` gives mountains about two kilometres apart. Add a third number to get a different pattern.
+- A route says how far across (x) and how high (y) the middle of the road is at each z. The land bends to meet it, and tyres grip its seal and gravel differently. Because it goes by z, a road can wind but never turn back or fork.
+- These functions, and the ones given to \`scatter\`, run on the graphics card too. They can only use their own x and z, consts, maths and other such functions. Anything else is error K306.
+- \`land_height(x, z)\` gives the finished height, in tick, view and rules. In starting values it works for bodies declared below the land: \`position = vec3(5 m, land_height(5 m, 0 m) + 1 m, 0 m)\`.
+- \`scatter\` is for looks. Its trees and stones keep off the road, off cliffs and below the snow, and nothing bumps into them. For a rock you can hit, declare a body.
+- A game draws one landscape. Use kilometres freely: it stays exact near the camera however far you go.
+
+## Real land
+
+\`koalistic survey valley.tif --credit "LINZ, CC BY 4.0"\` packs measured heights into a small \`.land\` file. It reads GeoTIFF, ESRI ASCII grids (.asc) and SRTM tiles (.hgt). Then use it as the shape, or mix it with your own:
+
+\`\`\`
+fn hills(x: m, z: m) -> m { return survey("valley.land", x, z) }
+\`\`\`
+
+The middle of the survey is at 0, 0, east is x and south is z. Past its edge the land runs back the way it came. Set the erosion to 0 m, since real land has its gullies already. Many countries give their height data away; keep the credit they ask for.`;
+
 const TOPICS = {
   rules: ['the whole grammar', () => RULES],
   example: ['a complete 3D game', () => `\`\`\`koala\n${EXAMPLE}\`\`\``],
   bodies: ['fields of a body, and the world block', () => `## Bodies\n\nEvery body has these fields, plus any of your own. All can be read and changed in tick, except shape, material and mass.\n\n${fields(BODY_FIELDS)}\n\n## The world block\n\n${fields(WORLD_FIELDS)}\n\n## Shapes\n\n${functions('shape')}`],
+  land: ['endless mountains, roads, forests and real height data', () => LAND],
   materials: ['every real material', () => `## Materials\n\n${materials()}`],
   joints: ['ropes, hinges, wheels and other joints', () => `## Joints\n\n\`world\` can stand in for the second body. Joined bodies don't bump into each other.\n\n${functions('joint')}\n\nYou can read these from a joint:\n\n${fields(JOINT_FIELDS)}`],
   actions: ['what tick can do, and questions a game can ask', () => `## Acting on the world (tick only)\n\n${functions('act')}\n\n## Asking about the world\n\n${functions('ask')}`],
@@ -178,6 +220,7 @@ Good to know:
 - For characters use a capsule with \`upright = true\`, and move them with \`walk\` and \`kick\`. For cars use a box and four \`wheel\` joints with about 60000 N/m and 5000 N*s/m.
 - Bodies start where you put them, so place them just above the ground, not inside it.
 - To spawn things, declare a group with \`active = false\`, then set \`position\`, \`velocity\` and \`active = true\` when you need one.
+- For a long drive or a big view, use \`landscape\` instead of \`terrain\`. For a car with its own model, hide the body with \`visible = false\` and \`place\` the model and wheels in view; \`Wheel[0].position\` and \`Wheel[0].facing\` say where each wheel is.
 - A few hundred moving bodies is comfortable. Fixed ones and sleeping ones cost almost nothing.`;
 
 /** The whole guide as one text. */
@@ -212,6 +255,6 @@ ${guide('example')}
 
 ${RULES}
 
-${['bodies', 'materials', 'joints', 'actions', 'view', 'sound', 'maths', 'errors'].map(guide).join('\n\n')}
+${['bodies', 'land', 'materials', 'joints', 'actions', 'view', 'sound', 'maths', 'errors'].map(guide).join('\n\n')}
 `;
 }
