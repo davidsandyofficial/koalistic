@@ -119,8 +119,8 @@ body Wall { shape = model("poster.glb", 2 m); material = plastic; position = vec
 tick {}
 view { animate(Wall, "Rise", time * 8); camera(vec3(0 m, 1 m, 2.4 m), vec3(0 m, 1 m, 0 m)); sun(50 deg, 180 deg) }`, { folder });
   game.models.set('poster.glb', slide);
-  const early = decodePicture((await look(game, { at: 0, width: 24, height: 16, samples: 4 })).png);
-  const late = decodePicture((await look(game, { at: 0.5, width: 24, height: 16, samples: 4 })).png);
+  const early = decodePicture((await look(game, { inputs: [{ for: 0.1 }], at: 0.1, width: 32, height: 32, samples: 4 })).png);
+  const late = decodePicture((await look(game, { inputs: [{ for: 0.5 }], at: 0.5, width: 32, height: 32, samples: 4 })).png);
   let changed = 0;
   for (let i = 0; i < early.data.length; i += 4) if (Math.abs(early.data[i] - late.data[i]) > 40) changed++;
   assert.ok(changed > 60, `${changed} of ${early.data.length / 4} pixels changed`);

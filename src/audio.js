@@ -11,8 +11,9 @@ const VOICES = 28;
  * @param {object} program
  * @param {(name: string) => object} find finds materials
  * @param {(name: string) => Promise<ArrayBuffer>} [loadFile] for sounds that are recordings
+ * @param {OfflineAudioContext} [given] records the sound for a film instead of playing it, as fast as it can
  */
-export function createAudio(program, find, loadFile) {
+export function createAudio(program, find, loadFile, given = null) {
   let ctx = null;
   let out = null;
   let room = null;
@@ -26,8 +27,8 @@ export function createAudio(program, find, loadFile) {
   function start() {
     if (ctx) return void (ctx.state === 'suspended' && ctx.resume());
     const Context = globalThis.AudioContext ?? globalThis.webkitAudioContext;
-    if (!Context) return undefined;
-    ctx = new Context({ latencyHint: 'interactive' });
+    if (!given && !Context) return undefined;
+    ctx = given ?? new Context({ latencyHint: 'interactive' });
     const press = ctx.createDynamicsCompressor();
     press.threshold.value = -14;
     press.ratio.value = 5;
@@ -65,7 +66,7 @@ export function createAudio(program, find, loadFile) {
       ringing = { length, wall, back };
       if (old) {
         old.back.gain.setTargetAtTime(0, now, 0.15);
-        setTimeout(() => {
+        if (!given) setTimeout(() => {
           room.disconnect(old.wall);
           old.back.disconnect();
         }, 1200);
@@ -99,7 +100,7 @@ export function createAudio(program, find, loadFile) {
   };
 
   /** A place for a sound to come from, with the delay of its distance. */
-  function place(at, node) {
+  function place(at, node, carries = 2) {
     if (!at) {
       node.connect(out);
       return { wait: 0, move() {} };
@@ -107,7 +108,7 @@ export function createAudio(program, find, loadFile) {
     const p = ctx.createPanner();
     p.panningModel = 'HRTF';
     p.distanceModel = 'inverse';
-    p.refDistance = 2;
+    p.refDistance = carries; // up to here it is as loud as it gets: 2 m for small things, more for a wall coming down
     p.rolloffFactor = 1.1;
     const move = ([x, y, z]) => {
       if (p.positionX) {
@@ -123,7 +124,7 @@ export function createAudio(program, find, loadFile) {
     return { wait: Math.min(1, Math.hypot(...at.map((v, i) => v - ears.at[i])) / SOUND_SPEED), move };
   }
 
-  function once(b, { at, volume = 1, pitch = 1, cut = null, music = false }) {
+  function once(b, { at, volume = 1, pitch = 1, cut = null, music = false, carries }) {
     if (voices >= VOICES && !music) return null;
     const between = inTheWay(at);
     if (between.gain < 1) [volume, cut] = [volume * between.gain, Math.min(cut ?? 20000, between.cut)];
@@ -140,7 +141,7 @@ export function createAudio(program, find, loadFile) {
       node = src.connect(f);
     }
     node.connect(gain);
-    const { wait } = place(at, gain);
+    const { wait } = place(at, gain, carries);
     voices++;
     src.onended = () => {
       voices--;
@@ -150,6 +151,7 @@ export function createAudio(program, find, loadFile) {
     return src;
   }
 
+  const coming = []; // recordings on their way
   function named(name) {
     const layers = program.sounds[name];
     if (!layers) return null;
@@ -158,7 +160,11 @@ export function createAudio(program, find, loadFile) {
       const b = buffer(name, () => data);
       b.loops = loop;
       for (const file of files) {
-        loadFile?.(file).then((bytes) => ctx.decodeAudioData(bytes)).then((d) => buffers.set(name, d)).catch(() => {});
+        const got = loadFile?.(file).then((bytes) => ctx.decodeAudioData(bytes)).then((d) => {
+          d.loops = loop;
+          buffers.set(name, d);
+        }).catch(() => {});
+        if (got) coming.push(got);
       }
     }
     return buffers.get(name);
@@ -180,6 +186,7 @@ export function createAudio(program, find, loadFile) {
     let from = ctx.currentTime + 0.12;
     let i = 0;
     const ahead = () => {
+      if (i >= music.events.length) return undefined;
       while (from + music.events[i].at < ctx.currentTime + 0.35) {
         const e = music.events[i];
         const key = `${e.instrument}/${e.drum ?? `${e.f.toFixed(2)}/${e.length.toFixed(3)}`}`;
@@ -194,19 +201,19 @@ export function createAudio(program, find, loadFile) {
         src.start(Math.max(ctx.currentTime, from + e.at));
         i++;
         if (i === music.events.length) {
-          if (music.once) return clearInterval(timer);
+          if (music.once) return void clearInterval(timer);
           i = 0;
           from += music.seconds;
         }
       }
       return undefined;
     };
-    const timer = setInterval(ahead, 90);
+    const timer = given ? null : setInterval(ahead, 90);
     ahead();
-    songs.set(name, { stop() {
+    songs.set(name, { volume, ahead, stop() {
       clearInterval(timer);
       gain.gain.setTargetAtTime(0, ctx.currentTime, 0.12);
-      setTimeout(() => gain.disconnect(), 900);
+      if (!given) setTimeout(() => gain.disconnect(), 900);
     } });
   }
 
@@ -272,8 +279,18 @@ export function createAudio(program, find, loadFile) {
   }
 
   let sounded = 0;
+  const playing = () => (given ? ctx !== null : ctx?.state === 'running');
   return {
     start,
+    /** Makes every sound and fetches every recording now, so that none of them comes late. */
+    async prepare() {
+      for (const name of Object.keys(program.sounds)) named(name);
+      await Promise.all(coming);
+    },
+    /** The music that is on now, by name, with how loud it is. */
+    get songs() {
+      return [...songs].map(([name, s]) => [name, s.volume]);
+    },
     get on() {
       return loud;
     },
@@ -286,7 +303,7 @@ export function createAudio(program, find, loadFile) {
     },
     /** Sounds the game asked for with play, play_at and stop. */
     events(list) {
-      if (ctx?.state !== 'running') return;
+      if (!playing()) return;
       let crashes = 0;
       for (const e of list) {
         if (e.do === 'break') {
@@ -294,7 +311,7 @@ export function createAudio(program, find, loadFile) {
           const m = find(e.material);
           const [size, count] = [Math.min(1.2, Math.round(e.size * 12) / 12 || 0.05), Math.min(48, 4 * Math.ceil(e.count / 4))];
           const loud = Math.min(2.4, 0.35 + 0.22 * Math.log10(1 + e.energy) * Math.sqrt(size + 0.2));
-          once(buffer(`crash/${m.name}/${size}/${count}`, () => crash(m, size, count, { rate: ctx.sampleRate })), { at: e.at, volume: loud, pitch: 0.92 + Math.random() * 0.16 });
+          once(buffer(`crash/${m.name}/${size}/${count}`, () => crash(m, size, count, { rate: ctx.sampleRate })), { at: e.at, volume: loud, pitch: 0.92 + Math.random() * 0.16, carries: Math.min(14, 2 + 1.1 * Math.log10(1 + e.energy) * Math.sqrt(size)) });
         } else if (e.do === 'lightning') {
           const far = Math.hypot(...e.at.map((v, i) => v - ears.at[i]));
           const step = [60, 200, 500, 1200, 2500, 5000].reduce((a, b) => (Math.abs(b - far) < Math.abs(a - far) ? b : a));
@@ -307,7 +324,7 @@ export function createAudio(program, find, loadFile) {
           src.start(ctx.currentTime + Math.min(25, far / SOUND_SPEED));
         } else if (e.do === 'blast') {
           const step = 10 ** (Math.round(Math.log10(Math.max(10, e.energy)) * 2) / 2);
-          once(buffer(`boom/${step}`, () => boom(step, { rate: ctx.sampleRate })), { at: e.at, volume: Math.min(3, 0.9 + 0.35 * Math.log10(step / 1000)), pitch: 0.95 + Math.random() * 0.1 });
+          once(buffer(`boom/${step}`, () => boom(step, { rate: ctx.sampleRate })), { at: e.at, volume: Math.min(3, 0.9 + 0.35 * Math.log10(step / 1000)), pitch: 0.95 + Math.random() * 0.1, carries: 25 });
         } else if (Object.hasOwn(program.music, e.sound)) {
           if (e.do === 'stop') song(e.sound, false);
           else if (!songs.has(e.sound)) song(e.sound, true, e.volume);
@@ -318,11 +335,12 @@ export function createAudio(program, find, loadFile) {
       }
     },
     touch(world) {
-      if (ctx?.state === 'running') touch(world);
+      if (playing()) touch(world);
     },
     /** Once a frame: where the listener is, and what should keep sounding. */
     frame(scene, eye, forward, dt, world = null) {
-      if (ctx?.state !== 'running') return;
+      if (!playing()) return;
+      if (given) for (const s of songs.values()) s.ahead();
       near = world;
       if (world && (sounded -= dt) <= 0) {
         sounded = 0.5;

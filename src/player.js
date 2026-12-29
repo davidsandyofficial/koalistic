@@ -2,12 +2,14 @@
 // Works for 2D and 3D games, alone or online, on phones and computers.
 
 import { createAudio } from './audio.js';
+import { createOperator } from './camera.js';
 import { createSurface } from './canvas.js';
+import { canFilm, makeFilm, plansFor } from './film.js';
 import { createMatch } from './net.js';
 import { addSurvey, readLand } from './land.js';
 import { createRenderer, qualityNames } from './render.js';
-import { createSim, explain } from './runtime.js';
-import { cameraOf, missingMoves } from './scene.js';
+import { createSim, explain, packFrame } from './runtime.js';
+import { missingMoves } from './scene.js';
 import { materialFinder } from './world.js';
 
 const STYLE = `
@@ -43,6 +45,9 @@ const STYLE = `
 .k-card { width: min(380px, 100%); background: #14211b; border-radius: 18px; padding: 22px; display: grid; gap: 12px; box-shadow: 0 18px 60px rgb(0 0 0 / .45); }
 .k-card h2 { margin: 0; font-size: 27px; font-weight: 850; line-height: 1.12; text-wrap: balance; }
 .k-card p { margin: 0; font-weight: 500; opacity: .86; }
+.k-card progress { width: 100%; height: 12px; accent-color: #ffd166; }
+.k-card video { width: 100%; max-height: 52vh; border-radius: 12px; background: #000; touch-action: auto; }
+.k-card input[type="checkbox"] { width: 24px; height: 24px; accent-color: #ffd166; }
 .k-card button, .k-card select, .k-card input { min-height: 48px; border-radius: 12px; padding: 0 16px; background: #22352c; color: #fff; font: inherit; border: 0; width: 100%; touch-action: manipulation; user-select: text; -webkit-user-select: text; }
 .k-card .k-go { background: #ffd166; color: #14211b; font-weight: 800; }
 .k-links { display: flex; flex-wrap: wrap; gap: 6px 20px; }
@@ -147,9 +152,7 @@ export function playGame(home, program, { models, loadFile, connect, seed, quali
   let stopped = false;
   let trouble = null;
   let orbit = { turn: 0.6, tilt: 0.35 };
-  let eye = null;
-  let aim = null;
-  let shaking = 0; // from things that break or blow up nearby
+  const operator = createOperator();
   const calm = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   let before = null;
   let now = null;
@@ -326,7 +329,8 @@ export function playGame(home, program, { models, loadFile, connect, seed, quali
   };
   const [keyDown, keyUp] = [onKey(true), onKey(false)];
   const block = (e) => {
-    if (!e.target.closest?.('.k-sheet')) e.preventDefault();
+    // A touch that is stopped here never becomes a tap, so the menus and round buttons are left alone.
+    if (!e.target.closest?.('.k-sheet, .k-top')) e.preventDefault();
   };
   addEventListener('pointermove', onMove);
   addEventListener('pointerup', onUp);
@@ -378,7 +382,8 @@ export function playGame(home, program, { models, loadFile, connect, seed, quali
     match = online;
     me = online?.me ?? 0;
     trouble = null;
-    eye = null;
+    tape = [];
+    operator.reset();
     before = now = null;
     owed = 0;
     letGo();
@@ -399,20 +404,30 @@ export function playGame(home, program, { models, loadFile, connect, seed, quali
     memory.write(`${store}/kept`, JSON.parse(text));
   }
 
+  // The last half minute is remembered as copies of the game with what was pressed since, for making films.
+  let tape = [];
+  function record(inputs) {
+    if (!tape.length || tape.at(-1).frames.length >= program.rate * 10) {
+      tape.push({ from: sim.fork(), frames: [], songs: audio.songs });
+      if (tape.length > 4) tape.shift();
+    }
+    tape.at(-1).frames.push(packFrame(program, inputs));
+  }
+
   function oneTick(inputs) {
     if (match) {
       if (!match.tick(inputs)) return false;
       sim = match.sim;
-    } else sim.step(inputs);
+    } else {
+      record(inputs);
+      sim.step(inputs);
+    }
     audio.events(sim.events);
     for (const e of sim.events) {
       if (e.do === 'lightning') renderer?.strikeDown(e);
       if (e.do !== 'break' && e.do !== 'blast') continue;
       renderer?.burst(e);
-      // Big hits close by shake the camera.
-      const far = eye ? Math.hypot(...e.at.map((v, i) => v - eye[i])) : 20;
-      const force = e.do === 'blast' ? Math.cbrt(e.energy / 6e5) * 0.5 : Math.min(0.12, e.energy / 60000);
-      shaking = Math.min(0.6, shaking + force / (1 + (far * far) / 60));
+      operator.jolt(e);
     }
     if (sim.state.world) {
       audio.touch(sim.state.world);
@@ -449,28 +464,6 @@ export function playGame(home, program, { models, loadFile, connect, seed, quali
     };
   }
 
-  function look(scene, dt) {
-    const want = cameraOf(scene, orbit);
-    if (scene.camera.kind !== 'chase' || !eye) {
-      eye = want.eye.slice();
-      aim = want.target.slice();
-      return;
-    }
-    // Swing round gently, keep up exactly, and don't go through walls.
-    const k = 1 - Math.exp(-dt * 6.5);
-    const jump = Math.hypot(...want.eye.map((v, i) => v - eye[i])) > scene.camera.behind * 6;
-    eye = jump ? want.eye.slice() : between(eye, want.eye, k);
-    aim = jump ? want.target.slice() : between(aim, want.target, 1 - Math.exp(-dt * 14));
-    const { world } = sim.state;
-    const from = [scene.camera.position[0], scene.camera.position[1] + scene.camera.above * 0.4, scene.camera.position[2]];
-    const gap = eye.map((v, i) => v - from[i]);
-    const far = Math.hypot(...gap);
-    if (world && far > 0.5) {
-      const { distance, body } = world.physics.ray(world.bodies, from, gap, far + 0.3, scene.camera.body);
-      if (body >= 0 && world.bodies[body].$fixed && distance < far + 0.3) eye = from.map((v, i) => v + (gap[i] / far) * Math.max(0.4, distance - 0.3));
-    }
-  }
-
   function showWords(scene) {
     const w = sim.words(me);
     const text = JSON.stringify(w);
@@ -504,7 +497,7 @@ export function playGame(home, program, { models, loadFile, connect, seed, quali
   function frame(t) {
     if (stopped) return;
     requestAnimationFrame(frame);
-    if (!sim) return;
+    if (!sim || filming) return;
     const gap = last ? t - last : 16;
     last = t;
     const dt = Math.min(0.25, gap / 1000);
@@ -548,19 +541,9 @@ export function playGame(home, program, { models, loadFile, connect, seed, quali
     }
     now ??= sim.scene(me);
     const scene = running && !watch ? blend(before, now, Math.min(1, owed * program.rate)) : now;
-    look(scene, dt);
-    shaking *= Math.exp(-dt * 5.5);
-    let [from, to] = [eye, aim];
-    if (shaking > 0.002 && !calm) {
-      const t = performance.now() / 1000;
-      const sway = (k) => (Math.sin(t * 31 + k * 2.1) + Math.sin(t * 47 + k * 4.7)) * shaking * 0.12;
-      const l = Math.hypot(...aim.map((v, i) => v - eye[i])) || 1;
-      from = eye.map((v, i) => v + sway(i) * 0.4);
-      to = aim.map((v, i) => v + sway(i + 3) * l * 0.25);
-    }
-    renderer.render(scene, { eye: from, target: to }, dt);
-    const l = Math.hypot(...aim.map((v, i) => v - eye[i])) || 1;
-    audio.frame(scene, eye, aim.map((v, i) => (v - eye[i]) / l), dt, sim.state.world);
+    operator.follow(scene, dt, sim, orbit);
+    renderer.render(scene, operator.view(performance.now() / 1000, calm), dt);
+    audio.frame(scene, operator.eye, operator.forward, dt, sim.state.world);
     showWords(scene);
   }
 
@@ -602,6 +585,7 @@ export function playGame(home, program, { models, loadFile, connect, seed, quali
       });
       list.push(el('label', {}, 'Picture', pick), button('Save a picture', savePicture));
     }
+    if (!match && tape.length && canFilm()) list.push(button('Make a film', filmSheet));
     const help = program.controls.filter((c) => c.kind === 'button').map((c) => `${c.name.replaceAll('_', ' ')}: ${plan.get(c.name).slice(0, 1).map(keyName)}`);
     if (stickNames.length) help.unshift('move: WASD or arrows');
     if (turnName) help.push('look: mouse');
@@ -618,6 +602,62 @@ export function playGame(home, program, { models, loadFile, connect, seed, quali
       setTimeout(() => URL.revokeObjectURL(a.href), 4000);
     });
     close();
+  }
+  /** A film of the last seconds, drawn again picture by picture at the best quality. */
+  let filming = false;
+  function filmSheet() {
+    const took = tape.reduce((s, t) => s + t.frames.length, 0) / program.rate;
+    const choose = (name, list) => {
+      const pick = el('select');
+      for (const [value, textContent] of list) pick.append(el('option', { value, textContent }));
+      return [pick, el('label', {}, name, pick)];
+    };
+    const lengths = [10, 20, 30].filter((s, i) => i === 0 || took > s - 5);
+    const [long, longLine] = choose('Length', lengths.map((s) => [s, `Last ${Math.min(s, Math.max(1, Math.round(took)))} seconds`]));
+    const [shape, shapeLine] = choose('Shape', [['wide', 'Wide'], ['tall', 'Tall'], ['square', 'Square']]);
+    if (root.clientHeight > root.clientWidth) shape.value = 'tall';
+    const named = el('input', { type: 'checkbox', checked: true });
+    open(el('h2', { textContent: 'Make a film' }), longLine, shapeLine, el('label', {}, 'Show the name of the game', named), button('Make it', () => shoot(Number(long.value), shape.value, named.checked), true), button('Back', () => (close(), menu())));
+  }
+  async function shoot(seconds, shape, named) {
+    const want = Math.round(Math.min(seconds, tape.reduce((s, t) => s + t.frames.length, 0) / program.rate) * program.rate);
+    let first = tape.length - 1;
+    for (let have = tape[first].frames.length; have < want + program.rate * 2 && first > 0;) have += tape[--first].frames.length;
+    const frames = tape.slice(first).flatMap((t) => t.frames);
+    let quit = false;
+    filming = true;
+    sheet.dataset.stay = '1';
+    const bar = el('progress', { max: 1, value: 0 });
+    const status = el('p', { textContent: 'Getting ready', role: 'status' });
+    const done = () => {
+      filming = false;
+      delete sheet.dataset.stay;
+      close();
+    };
+    open(el('h2', { textContent: 'Making your film' }), bar, status, button('Stop', () => (quit = true)));
+    try {
+      const film = await makeFilm(program, {
+        sim: tape[first].from.fork(), frames, before: frames.length - want, songs: tape[first].songs, models, find, loadFile, orbit: { ...orbit }, me,
+        ...plansFor(shape), quality: touch ? 'medium' : 'high', title: named ? program.name : '',
+        progress(share, words) {
+          bar.value = share;
+          status.textContent = words;
+        },
+        stopped: () => quit || stopped,
+      });
+      if (!film) return done();
+      const file = new File([film.bytes], `${program.name}.mp4`, { type: 'video/mp4' });
+      const url = URL.createObjectURL(file);
+      const show = el('video', { src: url, controls: true, playsInline: true, loop: true });
+      const keep = () => el('a', { href: url, download: file.name }).click();
+      const leave = () => (URL.revokeObjectURL(url), done());
+      const share = navigator.canShare?.({ files: [file] }) ? [button('Share it', () => navigator.share({ files: [file], title: program.name }).catch(() => {}), true)] : [];
+      open(el('h2', { textContent: 'Your film' }), show, ...share, button('Save it', keep, !share.length), button('Keep playing', leave));
+    } catch (e) {
+      console.error(e);
+      open(el('h2', { textContent: 'That didn\'t work' }), el('p', { textContent: e.message }), button('Keep playing', done, true));
+    }
+    return undefined;
   }
   function showTrouble() {
     sheet.dataset.stay = '1';

@@ -12,6 +12,7 @@ Make
   koalistic new <file.koala>              start a 3D game (--2d for a flat one)
   koalistic play <file.koala>             play it, on this computer or a phone nearby
   koalistic build <file.koala> [out.html] pack it into one web page
+  koalistic film <file.koala> [out.mp4]   make a film of it, with sound, for a trailer
 
 Check
   koalistic check <file.koala>            find mistakes without running the game
@@ -37,12 +38,14 @@ Options
   --json            print the result as JSON
   --ship            treat unit mistakes as errors, even in a sketch
   --inputs <json>   what the player does: '[{"for":1,"move":[0,1]},{"for":0.1,"jump":true}]'
-  --at <s>          when to take the photograph      (look)
-  --size <w>x<h>    how big, such as 1280x720        (look)
+  --at <s>          when to take the photograph      (look), or start the film (film)
+  --size <w>x<h>    how big, such as 1280x720        (look, film)
   --samples <n>     light paths per pixel            (look)
   --eye <x,y,z> --target <x,y,z>                     (look)
   --watch <a,b>     values to print                  (run)
-  --time <s>        seconds to play                  (run, explore)
+  --time <s>        seconds to play                  (run, explore, film)
+  --fps <n>         pictures a second. Default 30    (film)
+  --title <text>    words over the first seconds     (film)
   --bots <n>        how many bots to use             (explore)
   --seed <n>        start from another seed
   --save <dir>      save a replay of each bug        (explore)
@@ -140,8 +143,8 @@ const { version } = JSON.parse(readFileSync(new URL('../package.json', import.me
 function readArgs(argv) {
   const files = [];
   const options = {};
-  const numeric = { '--bots': 'bots', '--time': 'seconds', '--seed': 'seed', '--at': 'at', '--samples': 'samples', '--port': 'port', '--player': 'player', '--cell': 'cell' };
-  const worded = { '--save': 'save', '--watch': 'watch', '--inputs': 'inputs', '--size': 'size', '--eye': 'eye', '--target': 'target', '--relay': 'relay', '--root': 'root', '--credit': 'credit' };
+  const numeric = { '--bots': 'bots', '--time': 'seconds', '--seed': 'seed', '--at': 'at', '--samples': 'samples', '--port': 'port', '--player': 'player', '--cell': 'cell', '--fps': 'fps' };
+  const worded = { '--save': 'save', '--watch': 'watch', '--inputs': 'inputs', '--size': 'size', '--eye': 'eye', '--target': 'target', '--relay': 'relay', '--root': 'root', '--credit': 'credit', '--title': 'title', '--quality': 'quality' };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (['--ship', '--json', '--2d', '--write'].includes(arg)) options[arg.slice(2)] = true;
@@ -336,6 +339,27 @@ const commands = {
     if (options.json) report({ out, ...about });
     else say(`${paint('good', 'ok')}  ${out} shows ${game.program.name} at ${about.time} s`);
     return about.problem ? 1 : 0;
+  },
+
+  async film([file, out = 'film.mp4'], options) {
+    const game = await load(file, options);
+    if (!game.ok) return stop(game, options);
+    const { film } = await import('../src/shoot.js');
+    let shown = '';
+    const say_ = (text) => {
+      if (options.json || !process.stderr.isTTY || text === shown) return;
+      shown = text;
+      process.stderr.write(`\r\u001b[K${text}`);
+    };
+    const made = await film(file, game, { ...options, from: options.at, title: options.title ?? game.program.name }, {
+      note: (n) => say_(n.words ?? ''),
+      ask: (address) => say(`I couldn't find Chrome, Edge or Chromium. Open this page in any new browser to make the film:\n\n  ${address}\n`),
+    });
+    say_('');
+    writeFileSync(out, made.bytes);
+    if (options.json) report({ out, bytes: made.bytes.length, seconds: made.seconds, pictures: made.pictures, codecs: made.codecs });
+    else say(`${paint('good', 'ok')}  ${out}: ${made.seconds.toFixed(1)} s, ${made.pictures} pictures, ${(made.bytes.length / 1e6).toFixed(1)} MB${made.codecs?.length > 1 ? '' : ', without sound'}`);
+    return 0;
   },
 
   async listen([file, name, out], options) {
