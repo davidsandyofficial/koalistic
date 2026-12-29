@@ -72,7 +72,7 @@ export function erode(height, x, z, depth) {
 
 /** Distance from the middle of the road at (x, z), and the height of its middle there. */
 const at = [0, 0];
-function toRoad(L, x, z) {
+export function toRoad(L, x, z) {
   const [cx, cy] = L.route(z);
   const s = (L.route(z + 4)[0] - L.route(z - 4)[0]) / 8;
   at[0] = (x - cx) / sqrt(1 + s * s);

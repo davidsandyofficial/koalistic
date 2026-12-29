@@ -11,7 +11,7 @@ import { waveAt } from './water.js';
 
 const { sqrt, abs, min, max, cos, sin, floor, PI, exp } = Math;
 const FAR = 1e9;
-const [BALL, BOX, PILL, TUBE, CONE, FLOOR, TRI, SEA] = [0, 1, 2, 3, 4, 5, 6, 7];
+const [BALL, BOX, PILL, TUBE, CONE, FLOOR, TRI, SEA, STAMP] = [0, 1, 2, 3, 4, 5, 6, 7, 8];
 
 const linear = (hex) => [1, 3, 5].map((i) => {
   const v = parseInt(hex.slice(i, i + 2), 16) / 255;
@@ -26,7 +26,7 @@ const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
 /** The materials a scene uses, resolved to plain data that can be sent to a worker. */
 export function materialsOf(scene, find) {
-  const names = new Set(['rock', ...scene.bodies.map((b) => b.material), ...scene.pieces.map((p) => p.material), ...scene.cloths.map((c) => c.material)]);
+  const names = new Set(['rock', ...scene.bodies.map((b) => b.material), ...scene.pieces.map((p) => p.material), ...scene.cloths.map((c) => c.material), ...(scene.baked ? [scene.baked.material, scene.baked.steep, scene.baked.high, 'asphalt', 'gravel'].filter(Boolean) : [])]);
   return Object.fromEntries([...names].map((n) => [n, { ...find(n) }]));
 }
 
@@ -125,79 +125,110 @@ export function createTracer(scene, materials, view, { width, height, texture = 
       P.push({ kind: BALL, at, R: [1, 0, 0, 0, 1, 0, 0, 0, 1], size: [size, 0, 0], look, offset: 0, box: at.flatMap((v) => [v - size, v + size]) });
     }
   }
+  if (scene.baked) addLand(scene.baked);
+  function addLand(B) {
+    const layer = (name, color) => name && { m: materials[name], base: linear(color ?? materials[name].color), sheet: null };
+    const alps = { layers: [layer(B.material, B.color), layer(B.steep), layer(B.high), layer(B.width && 'asphalt'), layer(B.width && 'gravel')], snowline: B.snowline, half: B.width / 2 };
+    const look = looks.push({ m: materials[B.material], base: linear(B.color ?? materials[B.material].color), tint: [1, 1, 1], land: true, alps }) - 1;
+    addMesh(B, [B.base[0], 0, B.base[1]], [1, 0, 0, 0, 1, 0, 0, 0, 1], 1, look);
+    for (const q of B.plants) {
+      const own = looks.push({ m: { ...materials.rock, clear: 0, soft: 0, metal: false }, base: linear(q.color), bark: linear(q.bark), tint: [1, 1, 1], plant: q }) - 1;
+      const stamps = q.meshes.map(stampOf);
+      for (let i = 0; i < q.items.length; i += 9) {
+        const [x, y, z, size, turn, sx, sz, shade, which] = q.items.subarray(i, i + 9);
+        const at = [x + B.base[0], y, z + B.base[1]];
+        const [c, s] = [cos(turn), sin(turn)];
+        const stamp = stamps[which];
+        const far = size * stamp.reach;
+        const tilt = Math.hypot(sx, sz) * far;
+        P.push({ kind: STAMP, at, c, s, size, sx, sz, stamp, look: own, shade, offset: 0, box: [at[0] - far, at[0] + far, y - far * 0.3 - tilt, y + stamp.tall * size + tilt, at[2] - far, at[2] + far] });
+      }
+    }
+  }
+  /** A mesh with its own tree of boxes, to be stood in many places without copying it. */
+  function stampOf({ data, index, stride, tall, wide }) {
+    const n = index.length / 3;
+    const at = (i, k) => data[index[i] * stride + k];
+    const things = Array.from({ length: n }, (_, t) => ({ box: [0, 1, 2].flatMap((k) => [min(at(t * 3, k), at(t * 3 + 1, k), at(t * 3 + 2, k)) - 1e-5, max(at(t * 3, k), at(t * 3 + 1, k), at(t * 3 + 2, k)) + 1e-5]) }));
+    const { order, T } = treeOf(things);
+    return { data, index, stride, tall, reach: max(wide, 0.4) * 1.5, order: Int32Array.from(order), T };
+  }
   const { water } = scene;
   if (water) P.push({ kind: SEA, look: -1, box: null });
 
   // --- a tree of boxes, so each ray only looks at what is near its path ------------------------------
-  const endless = P.flatMap((p, i) => (p.box ? [] : [i]));
-  const order = P.flatMap((p, i) => (p.box ? [i] : []));
-  const nodes = []; // 6 numbers for the box, then left/right or start/count
-  const middle = P.map((p) => (p.box ? [(p.box[0] + p.box[1]) / 2, (p.box[2] + p.box[3]) / 2, (p.box[4] + p.box[5]) / 2] : null));
-  const grow = (from, to) => {
-    const id = nodes.length;
-    const b = [FAR, -FAR, FAR, -FAR, FAR, -FAR];
-    const c = [FAR, -FAR, FAR, -FAR, FAR, -FAR];
-    for (let i = from; i < to; i++) {
-      const { box } = P[order[i]];
-      const m = middle[order[i]];
-      for (let a = 0; a < 3; a++) {
-        b[a * 2] = min(b[a * 2], box[a * 2]);
-        b[a * 2 + 1] = max(b[a * 2 + 1], box[a * 2 + 1]);
-        c[a * 2] = min(c[a * 2], m[a]);
-        c[a * 2 + 1] = max(c[a * 2 + 1], m[a]);
+  function treeOf(P) {
+    const order = P.flatMap((p, i) => (p.box ? [i] : []));
+    const nodes = []; // 6 numbers for the box, then left/right or start/count
+    const middle = P.map((p) => (p.box ? [(p.box[0] + p.box[1]) / 2, (p.box[2] + p.box[3]) / 2, (p.box[4] + p.box[5]) / 2] : null));
+    const grow = (from, to) => {
+      const id = nodes.length;
+      const b = [FAR, -FAR, FAR, -FAR, FAR, -FAR];
+      const c = [FAR, -FAR, FAR, -FAR, FAR, -FAR];
+      for (let i = from; i < to; i++) {
+        const { box } = P[order[i]];
+        const m = middle[order[i]];
+        for (let a = 0; a < 3; a++) {
+          b[a * 2] = min(b[a * 2], box[a * 2]);
+          b[a * 2 + 1] = max(b[a * 2 + 1], box[a * 2 + 1]);
+          c[a * 2] = min(c[a * 2], m[a]);
+          c[a * 2 + 1] = max(c[a * 2 + 1], m[a]);
+        }
       }
-    }
-    nodes.push([...b, 0, 0]);
-    const axis = [0, 1, 2].reduce((x, a) => (c[a * 2 + 1] - c[a * 2] > c[x * 2 + 1] - c[x * 2] ? a : x), 0);
-    if (to - from <= 3 || c[axis * 2 + 1] - c[axis * 2] < 1e-9) {
-      nodes[id][6] = -from - 1;
-      nodes[id][7] = to - from;
+      nodes.push([...b, 0, 0]);
+      const axis = [0, 1, 2].reduce((x, a) => (c[a * 2 + 1] - c[a * 2] > c[x * 2 + 1] - c[x * 2] ? a : x), 0);
+      if (to - from <= 3 || c[axis * 2 + 1] - c[axis * 2] < 1e-9) {
+        nodes[id][6] = -from - 1;
+        nodes[id][7] = to - from;
+        return id;
+      }
+      // Try a few cuts and keep the one that gives rays the least to do.
+      const BINS = 12;
+      const lo = c[axis * 2];
+      const k = BINS / (c[axis * 2 + 1] - lo);
+      const bins = Array.from({ length: BINS }, () => ({ n: 0, b: [FAR, -FAR, FAR, -FAR, FAR, -FAR] }));
+      const binOf = (i) => min(BINS - 1, floor((middle[i][axis] - lo) * k));
+      for (let i = from; i < to; i++) {
+        const bin = bins[binOf(order[i])];
+        bin.n++;
+        const { box } = P[order[i]];
+        for (let a = 0; a < 6; a++) bin.b[a] = a % 2 ? max(bin.b[a], box[a]) : min(bin.b[a], box[a]);
+      }
+      const area = (q) => {
+        const [x, y, z] = [q[1] - q[0], q[3] - q[2], q[5] - q[4]];
+        return x < 0 ? 0 : x * y + y * z + z * x;
+      };
+      let best = FAR * FAR;
+      let cut = BINS >> 1;
+      for (let s = 1; s < BINS; s++) {
+        const sum = (list) => list.reduce((acc, bin) => ({ n: acc.n + bin.n, b: acc.b.map((v, a) => (a % 2 ? max(v, bin.b[a]) : min(v, bin.b[a]))) }), { n: 0, b: [FAR, -FAR, FAR, -FAR, FAR, -FAR] });
+        const [l, r] = [sum(bins.slice(0, s)), sum(bins.slice(s))];
+        if (!l.n || !r.n) continue;
+        const cost = l.n * area(l.b) + r.n * area(r.b);
+        if (cost < best) [best, cut] = [cost, s];
+      }
+      const part = order.slice(from, to);
+      const left = part.filter((i) => binOf(i) < cut);
+      const right = part.filter((i) => binOf(i) >= cut);
+      if (!left.length || !right.length) {
+        left.length = 0;
+        right.length = 0;
+        part.sort((x, y) => middle[x][axis] - middle[y][axis]);
+        left.push(...part.slice(0, part.length >> 1));
+        right.push(...part.slice(part.length >> 1));
+      }
+      [...left, ...right].forEach((v, i) => {
+        order[from + i] = v;
+      });
+      nodes[id][6] = grow(from, from + left.length);
+      nodes[id][7] = grow(from + left.length, to);
       return id;
-    }
-    // Try a few cuts and keep the one that gives rays the least to do.
-    const BINS = 12;
-    const lo = c[axis * 2];
-    const k = BINS / (c[axis * 2 + 1] - lo);
-    const bins = Array.from({ length: BINS }, () => ({ n: 0, b: [FAR, -FAR, FAR, -FAR, FAR, -FAR] }));
-    const binOf = (i) => min(BINS - 1, floor((middle[i][axis] - lo) * k));
-    for (let i = from; i < to; i++) {
-      const bin = bins[binOf(order[i])];
-      bin.n++;
-      const { box } = P[order[i]];
-      for (let a = 0; a < 6; a++) bin.b[a] = a % 2 ? max(bin.b[a], box[a]) : min(bin.b[a], box[a]);
-    }
-    const area = (q) => {
-      const [x, y, z] = [q[1] - q[0], q[3] - q[2], q[5] - q[4]];
-      return x < 0 ? 0 : x * y + y * z + z * x;
     };
-    let best = FAR * FAR;
-    let cut = BINS >> 1;
-    for (let s = 1; s < BINS; s++) {
-      const sum = (list) => list.reduce((acc, bin) => ({ n: acc.n + bin.n, b: acc.b.map((v, a) => (a % 2 ? max(v, bin.b[a]) : min(v, bin.b[a]))) }), { n: 0, b: [FAR, -FAR, FAR, -FAR, FAR, -FAR] });
-      const [l, r] = [sum(bins.slice(0, s)), sum(bins.slice(s))];
-      if (!l.n || !r.n) continue;
-      const cost = l.n * area(l.b) + r.n * area(r.b);
-      if (cost < best) [best, cut] = [cost, s];
-    }
-    const part = order.slice(from, to);
-    const left = part.filter((i) => binOf(i) < cut);
-    const right = part.filter((i) => binOf(i) >= cut);
-    if (!left.length || !right.length) {
-      left.length = 0;
-      right.length = 0;
-      part.sort((x, y) => middle[x][axis] - middle[y][axis]);
-      left.push(...part.slice(0, part.length >> 1));
-      right.push(...part.slice(part.length >> 1));
-    }
-    [...left, ...right].forEach((v, i) => {
-      order[from + i] = v;
-    });
-    nodes[id][6] = grow(from, from + left.length);
-    nodes[id][7] = grow(from + left.length, to);
-    return id;
-  };
-  if (order.length) grow(0, order.length);
-  const T = Float64Array.from(nodes.flat());
+    if (order.length) grow(0, order.length);
+    return { order, T: Float64Array.from(nodes.flat()) };
+  }
+  const endless = P.flatMap((p, i) => (p.box ? [] : [i]));
+  const { order, T } = treeOf(P);
 
   // --- where a ray meets a thing ---------------------------------------------------------------------------
   const hit = { t: FAR, i: -1, n: [0, 1, 0], l: [0, 0, 0], ln: [0, 1, 0], u: 0, v: 0 };
@@ -206,8 +237,74 @@ export function createTracer(scene, materials, view, { width, height, texture = 
   const lo3 = [0, 0, 0];
   const ld = [0, 0, 0];
 
+  // One stamped mesh: the ray is moved into the mesh's own space, and walks its own tree.
+  const inner = new Int32Array(64);
+  function tryStamp(i, p) {
+    const { stamp, c, s, size } = p;
+    const { data: D, index: I, stride: W, T: Q, order: list } = stamp;
+    const g = 1 / size;
+    const turned = (x, y, z) => {
+      const w = y - x * p.sx - z * p.sz; // undo the lean of the land
+      return [(c * x - s * z) * g, w * g, (s * x + c * z) * g];
+    };
+    const [ox, oy, oz] = turned(o[0] - p.at[0], o[1] - p.at[1], o[2] - p.at[2]);
+    const [dx, dy, dz] = turned(d[0], d[1], d[2]);
+    const [ix, iy, iz] = [1 / dx, 1 / dy, 1 / dz];
+    let n = 0;
+    inner[n++] = 0;
+    while (n) {
+      const id = inner[--n] * 8;
+      const x0 = (Q[id] - ox) * ix;
+      const x1 = (Q[id + 1] - ox) * ix;
+      const y0 = (Q[id + 2] - oy) * iy;
+      const y1 = (Q[id + 3] - oy) * iy;
+      const z0 = (Q[id + 4] - oz) * iz;
+      const z1 = (Q[id + 5] - oz) * iz;
+      const near = max(min(x0, x1), min(y0, y1), min(z0, z1));
+      const far = min(max(x0, x1), max(y0, y1), max(z0, z1));
+      if (!(far >= max(near, 0)) || near > hit.t) continue;
+      const a = Q[id + 6];
+      if (a >= 0) {
+        inner[n++] = Q[id + 7];
+        inner[n++] = a;
+        continue;
+      }
+      for (let k = 0; k < Q[id + 7]; k++) {
+        const t3 = list[-a - 1 + k] * 3;
+        const [A, B, C] = [I[t3] * W, I[t3 + 1] * W, I[t3 + 2] * W];
+        const [ex, ey, ez] = [D[B] - D[A], D[B + 1] - D[A + 1], D[B + 2] - D[A + 2]];
+        const [fx, fy, fz] = [D[C] - D[A], D[C + 1] - D[A + 1], D[C + 2] - D[A + 2]];
+        const [hx, hy, hz] = [dy * fz - dz * fy, dz * fx - dx * fz, dx * fy - dy * fx];
+        const det = ex * hx + ey * hy + ez * hz;
+        if (abs(det) < 1e-14) continue;
+        const m = 1 / det;
+        const [sx, sy, sz] = [ox - D[A], oy - D[A + 1], oz - D[A + 2]];
+        const u = m * (sx * hx + sy * hy + sz * hz);
+        if (u < 0 || u > 1) continue;
+        const [qx, qy, qz] = [sy * ez - sz * ey, sz * ex - sx * ez, sx * ey - sy * ex];
+        const v = m * (dx * qx + dy * qy + dz * qz);
+        if (v < 0 || u + v > 1) continue;
+        const t = m * (fx * qx + fy * qy + fz * qz);
+        if (t <= 1e-4 || t >= hit.t) continue;
+        const part = floor(D[A + 9]);
+        if (part === 1 && leafAt(D, A, B, C, u, v)[3] < 110) continue;
+        [hit.t, hit.i, hit.u, hit.v, hit.j] = [t, i, u, v, t3];
+      }
+    }
+  }
+  const leaf4 = [0, 0, 0, 255];
+  function leafAt(D, A, B, C, u, v) {
+    const { data: L, w: LW, h: LH } = scene.baked.leaves;
+    const w = 1 - u - v;
+    const x = min(LW - 1, max(0, floor((D[A + 6] * w + D[B + 6] * u + D[C + 6] * v) * LW)));
+    const y = min(LH - 1, max(0, floor((D[A + 7] * w + D[B + 7] * u + D[C + 7] * v) * LH)));
+    for (let k = 0; k < 4; k++) leaf4[k] = L[(y * LW + x) * 4 + k];
+    return leaf4;
+  }
+
   function tryOne(i, any) {
     const p = P[i];
+    if (p.kind === STAMP) return void tryStamp(i, p);
     if (p.kind === TRI) {
       const [e, f, q] = [p.e, p.f, p.p];
       const hx = d[1] * f[2] - d[2] * f[1];
@@ -523,6 +620,90 @@ export function createTracer(scene, materials, view, { width, height, texture = 
     return (h(i, j) * (1 - a) + h(i + 1, j) * a) * (1 - b) + (h(i, j + 1) * (1 - a) + h(i + 1, j + 1) * a) * b;
   };
 
+  /** Colour of endless land: ground, rock, snow and road, by the same rules as the live picture. */
+  function landSurface({ alps }, px, py, pz, n, side, patch, far) {
+    const step = (a, b, v) => {
+      const t = min(1, max(0, (v - a) / (b - a)));
+      return t * t * (3 - 2 * t);
+    };
+    const out = { c: [0, 0, 0], b: [0, 0, 0], rough: 1 };
+    const read = (i, up) => {
+      const l = alps.layers[i];
+      l.sheet ??= growPattern(l.m.pattern, texture);
+      const g = 1 / (l.m.grain * 2 ** max(0, floor(Math.log2(far / (l.m.grain * (i === 1 ? 14 : 7))) + 0.5)));
+      threeWay(l.sheet, px * g, py * g, pz * g, ...(up ? [0, 1, 0] : n));
+      return { c: [l.base[0] * s3.r, l.base[1] * s3.g, l.base[2] * s3.b], b: s3.bump.slice(), rough: l.m.rough * s3.rough };
+    };
+    const mixIn = (q, k) => {
+      if (k < 0.004) return;
+      for (let a = 0; a < 3; a++) {
+        out.c[a] += (q.c[a] - out.c[a]) * k;
+        out.b[a] += (q.b[a] - out.b[a]) * k;
+      }
+      out.rough += (q.rough - out.rough) * k;
+    };
+    const speck = value2(px * 0.9, pz * 0.9) - 0.5;
+    const over = alps.half ? abs(side) - alps.half : 1e3;
+    const ground = read(0, true);
+    const dry = min(1, max(0, 0.5 + patch * 0.9 + speck * 0.18));
+    ground.c = ground.c.map((v, a) => v * ([0.72, 0.86, 0.66][a] + ([1.32, 1.12, 0.92][a] - [0.72, 0.86, 0.66][a]) * dry));
+    mixIn(ground, 1);
+    const tall = py - alps.snowline;
+    if (alps.layers[1]) {
+      const bare = max(1 - step(0.7, 0.83, n[1] + patch * 0.12), alps.layers[2] ? step(-420, -120, tall + patch * 260 + (0.8 - n[1]) * 300) : 0);
+      if (bare > 0.004) {
+        const rock = read(1, false);
+        const band = value2(py * 0.05 + patch * 2, patch * 3) * 0.7 + 0.15;
+        const scree = step(0.72, 0.84, n[1]);
+        rock.c = rock.c.map((v, a) => v * ([0.74, 0.76, 0.8][a] + ([1.18, 1.1, 1][a] - [0.74, 0.76, 0.8][a]) * band) * (1 + ([0.22, 0.17, 0.1][a]) * scree));
+        mixIn(rock, bare);
+      }
+    }
+    if (alps.layers[2]) mixIn(read(2, true), step(-60, 130, tall + patch * 240 - (n[1] < 0.8 ? 40 : 0)) * step(0.56, 0.72, n[1] + speck * 0.05));
+    if (over < 6 && alps.layers[4]) mixIn(read(4, true), 1 - step(1.1, 1.9, over + speck * 0.9));
+    if (over < 0.4) {
+      const seal = read(3, true);
+      const lane = abs(abs(side) - alps.half * 0.5);
+      const worn = Math.exp(-(((lane - 0.75) * 2.6) ** 2));
+      const k = 1.45 + 0.24 * worn - 0.16 * Math.exp(-lane * lane * 14) + patch * 0.22 + speck * 0.1;
+      const dash = ((pz % 10) + 10) % 10;
+      const line = (abs(side) < 0.055 && dash < 3) || abs(abs(side) - (alps.half - 0.28)) < 0.05;
+      seal.c = line ? [0.57, 0.56, 0.52] : seal.c.map((v) => v * k);
+      if (line) seal.rough = 0.55;
+      mixIn(seal, 1 - step(-0.12, 0.12, over + speck * 0.24));
+    }
+    return out;
+  }
+  function plantSurface(p, look) {
+    const { data: D, index: I, stride: W } = p.stamp;
+    const [A, B, C] = [I[hit.j] * W, I[hit.j + 1] * W, I[hit.j + 2] * W];
+    const w = 1 - hit.u - hit.v;
+    const at = (k) => D[A + k] * w + D[B + k] * hit.u + D[C + k] * hit.v;
+    const part = floor(D[A + 9]);
+    const shade = (at(9) - part) * 2;
+    const turn = ([x, y, z]) => unit([p.c * x + p.s * z, y, -p.s * x + p.c * z]);
+    const place = (q) => [D[q], D[q + 1], D[q + 2]];
+    const [a, b, c] = [A, B, C].map(place);
+    S.flat = turn(cross(b.map((v, k) => v - a[k]), c.map((v, k) => v - a[k])));
+    S.n = turn([at(3), at(4), at(5)]);
+    const own = 0.82 + 0.36 * p.shade;
+    if (part === 1) {
+      const [bright, warm] = leafAt(D, A, B, C, hit.u, hit.v);
+      const m = (warm / 255) * 0.55 + p.shade * 0.3;
+      S.color = look.base.map((v, k) => min(0.95, v * (bright / 150) * (1 + ([0.5, 0.05, -0.3][k]) * m) * (0.45 + 0.67 * shade) * own));
+      S.rough = 0.65;
+    } else if (part === 2) {
+      const t = min(1, max(0, at(7) / 0.75));
+      const pick = at(6);
+      S.color = look.base.map((v, k) => v * ([0.42, 0.44, 0.3][k] + ([1 + 0.45 * pick, 0.96 + 0.36 * pick, 0.85 + 0.27 * pick][k] - [0.42, 0.44, 0.3][k]) * t * t * (3 - 2 * t)) * own);
+      S.rough = 0.62;
+    } else {
+      S.color = (part === 0 ? look.bark : look.base).map((v) => v * own);
+      S.rough = 0.92;
+    }
+    S.thin = part === 1 || part === 2 ? look.plant.thin : 0;
+  }
+
   const S = { color: [0, 0, 0], rough: 1, metal: false, n: [0, 1, 0], flat: [0, 1, 0], clear: 0, ior: 1.5, tint: [1, 1, 1], soft: 0, glow: null, water: false, sheen: 0 };
   function surfaceAt(px, py, pz) {
     const p = P[hit.i];
@@ -545,6 +726,24 @@ export function createTracer(scene, materials, view, { width, height, texture = 
     }
     const look = looks[p.look];
     const { m, base } = look;
+    S.pane = false;
+    if (look.plant) {
+      [S.metal, S.clear, S.soft, S.glow, S.water] = [false, 0, 0, null, false];
+      return void plantSurface(p, look);
+    }
+    if (look.alps) {
+      const w = 1 - hit.u - hit.v;
+      const n = unit([0, 1, 2].map((k) => p.n[0][k] * w + p.n[1][k] * hit.u + p.n[2][k] * hit.v));
+      const at = (k) => p.uv[0][k] * w + p.uv[1][k] * hit.u + p.uv[2][k] * hit.v;
+      const q = landSurface(look, px, py, pz, n, at(0), at(1), max(2, Math.hypot(px - view.eye[0], py - view.eye[1], pz - view.eye[2])));
+      const g = unit(cross(p.e, p.f));
+      [S.metal, S.clear, S.soft, S.glow, S.water] = [false, 0, 0, null, false];
+      S.color = q.c.map((v) => min(0.97, v));
+      S.rough = max(0.02, min(1, q.rough));
+      S.flat = g[1] < 0 ? g.map((v) => -v) : g;
+      S.n = unit([n[0] + q.b[0], n[1] + q.b[1], n[2] + q.b[2]]);
+      return;
+    }
     const sheet = sheetFor(look);
     let [lx, ly, lz] = [px, py, pz];
     let ln;

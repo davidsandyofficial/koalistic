@@ -296,7 +296,9 @@ function chain(seam) {
   });
 }
 /** A round thing made by spinning an outline about an axis. */
-function spin(name, at, axis, outline, sides = 32) {
+function spin(name, at, axis, shape, sides = 32) {
+  // Lenses and caps are written from the middle out, which would face them the wrong way.
+  const outline = shape[0][0] < 0.001 ? shape.slice().reverse() : shape;
   const a = unit(cross(axis, abs(axis[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0]));
   const b = cross(axis, a);
   const [points, normals, faces] = [[], [], []];

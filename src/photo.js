@@ -2,6 +2,7 @@
 import { availableParallelism } from 'node:os';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { encodePng } from './png.js';
+import { bakeLand } from './land-photo.js';
 import { cameraOf } from './scene.js';
 import { clean, createTracer, develop, materialsOf } from './trace.js';
 
@@ -21,10 +22,13 @@ if (!isMainThread && workerData?.koalisticPhoto) {
  * @param {(name: string) => object} find finds materials
  * @param {{ width?: number, height?: number, samples?: number, view?: object, orbit?: object, models?: Map }} [options]
  */
-export async function photograph(scene, find, { width = 640, height = 360, samples = 24, view, orbit, models } = {}) {
+export async function photograph(whole, find, { width = 640, height = 360, samples = 24, view, orbit, models } = {}) {
+  const seen = view ?? cameraOf(whole, orbit);
+  const scene = bakeLand(whole, seen, width / height);
   const materials = materialsOf(scene, find);
-  const seen = view ?? cameraOf(scene, orbit);
-  const options = { width, height, texture: width > 700 ? 512 : 256, models };
+  // Only the plain parts of a model can be sent to another core.
+  const plain = new Map([...(models ?? [])].map(([file, m]) => [file, { height: m.height, parts: m.parts.map((p) => ({ mesh: p.mesh, look: p.look })) }]));
+  const options = { width, height, texture: width > 700 ? 512 : 256, models: plain };
   const total = new Float32Array(width * height * 10);
   const add = (y0, rows) => {
     for (let i = 0, at = y0 * width * 10; i < rows.length; i++) total[at + i] += rows[i];
