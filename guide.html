@@ -3,14 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Koalistic language guide: units, rules, playtests and replays</title>
-<meta name="description" content="Learn the Koalistic game language: state and tick, physical units, entities, always rules, goals, playtests, bots and replay files, with examples and every error code.">
+<title>How to make a 3D game with Koalistic: a step-by-step guide</title>
+<meta name="description" content="Make a 3D game with real physics in one text file. Learn Koalistic step by step: bodies, materials, controls, camera, light, sound, online play, bots and AI agents.">
 <link rel="canonical" href="https://davidsandyofficial.github.io/koalistic/guide.html">
 <meta name="author" content="David Sandy">
 <meta name="theme-color" content="#1f6b4a">
 <meta property="og:type" content="article">
-<meta property="og:title" content="Koalistic language guide">
-<meta property="og:description" content="State, tick, units, rules, playtests, bots and replays, with examples.">
+<meta property="og:site_name" content="Koalistic">
+<meta property="og:title" content="How to make a 3D game with Koalistic">
+<meta property="og:description" content="Bodies, materials, controls, camera, light, sound, online play, bots and AI agents, step by step.">
 <meta property="og:url" content="https://davidsandyofficial.github.io/koalistic/guide.html">
 <meta property="og:image" content="https://davidsandyofficial.github.io/koalistic/assets/social.png">
 <link rel="icon" href="assets/koala.svg" type="image/svg+xml">
@@ -19,43 +20,198 @@
 {
   "@context": "https://schema.org",
   "@type": "TechArticle",
-  "headline": "Koalistic language guide",
-  "description": "How to write, check, playtest and replay a game in the Koalistic programming language.",
+  "headline": "How to make a 3D game with Koalistic",
+  "description": "A step-by-step guide to the Koalistic game programming language: physics, materials, controls, camera, light, sound, online play, testing and AI agents.",
   "url": "https://davidsandyofficial.github.io/koalistic/guide.html",
+  "dateModified": "2026-12-29",
   "about": { "@id": "https://davidsandyofficial.github.io/koalistic/#language" },
-  "author": { "@type": "Person", "name": "David Sandy", "url": "https://davidsandyofficial.com/" }
+  "author": { "@type": "Person", "@id": "https://davidsandyofficial.com/#david-sandy", "name": "David Sandy", "url": "https://davidsandyofficial.com/" }
 }
 </script>
 </head>
 <body>
 <header class="wrap top">
-  <a class="brand" href="./"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="13" cy="22" r="12" fill="#7d8a84"/><circle cx="51" cy="22" r="12" fill="#7d8a84"/><circle cx="13" cy="23" r="6.5" fill="#e3cfd4"/><circle cx="51" cy="23" r="6.5" fill="#e3cfd4"/><circle cx="32" cy="36" r="22" fill="#94a19b"/><rect x="26.5" y="32" width="11" height="16" rx="5.5" fill="#22322b"/><circle cx="22" cy="31" r="3" fill="#22322b"/><circle cx="42" cy="31" r="3" fill="#22322b"/></svg>Koalistic</a>
-  <nav aria-label="Main"><a href="./">Playground</a><a href="https://github.com/davidsandyofficial/koalistic">GitHub</a></nav>
+  <a class="brand" href="./"><img src="assets/koala.svg" alt="" width="32" height="32">Koalistic</a>
+  <nav aria-label="Main"><a href="./#games">Games</a><a href="reference.html">Reference</a><a href="https://github.com/davidsandyofficial/koalistic">GitHub</a></nav>
 </header>
 <main class="wrap guide">
-<h1>The Koalistic guide</h1>
-<p>A Koalistic game is one <code>.koala</code> file. It says what the game remembers, how that changes each tick, and what must always be true. You can paste every full example here into the <a href="./">playground</a>.</p>
+<h1>Make a game with Koalistic</h1>
+<p>A game is one <code>.koala</code> text file. It says what things are made of, how the player moves them, and what must always be true. This guide builds that up one step at a time. The <a href="reference.html">reference</a> lists everything.</p>
 <ul class="toc">
   <li><a href="#first">Your first game</a></li>
   <li><a href="#units">Units</a></li>
-  <li><a href="#tick">State and tick</a></li>
-  <li><a href="#entities">Entities</a></li>
-  <li><a href="#functions">Functions</a></li>
-  <li><a href="#rules">Rules and goals</a></li>
-  <li><a href="#playtests">Playtests</a></li>
+  <li><a href="#bodies">Things and materials</a></li>
+  <li><a href="#moving">Moving things</a></li>
+  <li><a href="#joints">Ropes, hinges and cars</a></li>
+  <li><a href="#view">Camera, light and words</a></li>
+  <li><a href="#sound">Sound and music</a></li>
+  <li><a href="#rules">Rules, goals and playtests</a></li>
   <li><a href="#bots">Bots and replays</a></li>
-  <li><a href="#draw">Drawing</a></li>
-  <li><a href="#modes">Sketch and ship</a></li>
-  <li><a href="#builtins">Built-in functions</a></li>
-  <li><a href="#errors">Error codes</a></li>
+  <li><a href="#online">Playing together</a></li>
+  <li><a href="#flat">2D games</a></li>
+  <li><a href="#models">Your own models</a></li>
+  <li><a href="#fit">Learning from a video</a></li>
+  <li><a href="#agents">Working with an AI agent</a></li>
+  <li><a href="#share">Sharing your game</a></li>
+  <li><a href="#limits">What it can't do</a></li>
 </ul>
 
 <h2 id="first">Your first game</h2>
+<p>Here is a whole 3D game. Push a ball around and jump. Paste it into the <a href="./">playground</a>, or save it and run <code>koalistic play first.koala</code>.</p>
+<pre data-check>game "First Steps" ship
+rate 60 Hz
+input { jump, move: stick }
+
+body Floor { shape = ground(); material = grass; fixed = true }
+
+body Ball {
+  shape = sphere(0.5 m)
+  material = rubber
+  position = vec3(0, 2 m, 0)
+}
+
+body Crate[10] {
+  shape = box(0.8 m, 0.8 m, 0.8 m)
+  material = pine
+  position = vec3((mod(index, 5) - 2) * 1 m, 0.4 m + floor(index / 5) * 0.8 m, -6 m)
+}
+
+tick {
+  push(Ball, vec3(move.x, 0, -move.y) * Ball.mass * 12 m/s^2)
+  if jump.pressed and grounded(Ball) {
+    kick(Ball, vec3(0, 5, 0) * Ball.mass * 1 m/s)
+  }
+}
+
+view { chase(Ball, 7 m, 3 m) }
+
+always "the ball stays in the world" { Ball.position.y &gt; 0 m }
+
+playtest "it can roll forward" {
+  hold move = vec2(0, 1) for 1 s
+  expect Ball.position.z &lt; -2 m
+}</pre>
+<p>There is no code for the picture, the shadows, the on-screen stick or the sound of the crates. You get those by saying what things are.</p>
+<ul>
+  <li><code>body</code> declares something real. <code>Crate[10]</code> makes ten, and <code>index</code> counts from 0.</li>
+  <li><code>tick</code> runs 60 times a second. It is the only place that can change the game.</li>
+  <li><code>view</code> says where the camera is.</li>
+  <li><code>always</code> and <code>playtest</code> let Koalistic check the game for you.</li>
+</ul>
+<p>In 3D, x is right, y is up, and forward is -z.</p>
+
+<h2 id="units">Units</h2>
+<p>Numbers carry units: <code>3 m</code>, <code>9.81 m/s^2</code>, <code>45 deg</code>, <code>800 lm</code>. Write compound units without spaces. Adding, comparing and assigning need the same unit on both sides, and multiplying combines them. That is how Koalistic notices when you forget to multiply a speed by a time.</p>
+<p>A plain <code>0</code> fits any unit, so <code>vec3(0, 2 m, 0)</code> is fine. Unit names such as <code>m</code> and <code>s</code> can't be variable names.</p>
+
+<h2 id="bodies">Things and materials</h2>
+<p>A body needs a shape. Its material sets the weight, grip, bounce, sound and looks. There are 40, from <code>oak</code> to <code>ice</code>, and you can make your own from one that is close:</p>
+<pre data-in="top">material Slime { like = rubber; color = "#58d06a"; bounce = 0.95; roughness = 0.1 }
+
+body Blob[3] {
+  shape = sphere(0.3 m)
+  material = Slime
+  position = vec3(index * 1 m, 3 m, 0)
+  lives = 3
+}</pre>
+<p><code>lives</code> is a field of its own. Add any you like, and read them with <code>Blob[0].lives</code> or in a loop.</p>
+<p>For land, write a function that gives the height at every spot:</p>
+<pre data-in="top">fn dunes(x: m, z: m) -&gt; m { return 2 m * noise(x / 20 m, z / 20 m) }
+body Land { shape = terrain(dunes, 120 m, 1 m); material = sand; fixed = true }</pre>
+<p>The <code>world</code> block sets gravity, wind and water. Things float or sink by their real weight:</p>
+<pre data-in="top">world { wind = vec3(4 m/s, 0, 0); water = -1 m; waves = 0.4 m }</pre>
+
+<h2 id="moving">Moving things</h2>
+<ul>
+  <li><code>push(b, force)</code> pushes for one tick. Call it every tick to keep pushing.</li>
+  <li><code>kick(b, impulse)</code> is one sudden hit, for jumps and throws.</li>
+  <li><code>walk(b, velocity)</code> moves a character. Give it a capsule and <code>upright = true</code>.</li>
+</ul>
+<pre data-in="tick">let want = yaw(heading) * vec3(move.x, 0, -move.y) * 5 m/s
+walk(Hero, want)
+Hero.facing = yaw(heading)
+if jump.pressed and grounded(Hero) { kick(Hero, vec3(0, 6, 0) * Hero.mass * 1 m/s) }</pre>
+<p>Heavy things need big forces, so multiply by the mass and think in accelerations instead: <code>b.mass * 12 m/s^2</code>.</p>
+<p>To make things appear, declare a group with <code>active = false</code> and switch one on when you need it. You can ask the world questions too: <code>touching(Hero, Crate)</code>, <code>impact(Ball) &gt; 3 m/s</code>, <code>ray(...)</code>, <code>sees(...)</code>, and <code>way(...)</code>, which finds a path round obstacles.</p>
+
+<h2 id="joints">Ropes, hinges and cars</h2>
+<pre data-in="top">body Bead[12] { shape = sphere(4 cm); material = brass; position = vec3(index * 0.12 m, 4 m, 0) }
+joint Chain[11] = rope(Bead[index], Bead[index + 1], 0.12 m)
+
+body Door { shape = box(1 m, 2 m, 5 cm); material = oak; position = vec3(4 m, 1.1 m, 0) }
+joint Hinge = hinge(Door, world, vec3(3.5 m, 1.1 m, 0), vec3(0, 1, 0), -90 deg, 90 deg)</pre>
+<p>A car is a box with four <code>wheel</code> joints. The tyres are modelled on real ones, so they grip, slide and squeal. <a href="https://github.com/davidsandyofficial/koalistic/blob/main/examples/outback-rally.koala">Outback Rally</a> shows the whole thing: steer the front wheels, drive any of them, and brake.</p>
+
+<h2 id="view">Camera, light and words</h2>
+<p>Bodies are drawn for you. Use <code>view</code> for the camera, the light, and things that have no physics:</p>
+<pre data-in="view">chase(Hero, 6 m, 2.5 m)
+sun(18 deg, 250 deg)
+clouds(0.4)
+lamp(vec3(0, 3 m, 0), 800 lm, 2700 K)
+place(cone(0.3 m, 0.6 m), plastic, Hero.position + vec3(0, 1.4 m, 0))
+tag(Hero.position + vec3(0, 2 m, 0), "Hero")</pre>
+<p>Light is in real units: a warm room bulb is 800 lumens at 2700 kelvin. The camera adjusts to the brightness by itself. <code>hud</code> puts words on the screen:</p>
+<pre data-in="hud">stat("Score", score)
+bar("Power", power)
+if score == 10 { message("You win!") } else { hint("Push all ten off the edge") }</pre>
+
+<h2 id="sound">Sound and music</h2>
+<p>Things that touch already make the right sound. For the rest, build a sound from layers and play it from <code>tick</code> with <code>play(Ping)</code>:</p>
+<pre data-in="top">sound Ping { tone("sine", 880 Hz, 440 Hz, 0.2 s); strike(glass, 10 cm) }
+
+music Theme {
+  tempo 96
+  bass "C2 . G2 . Ab1 . Eb2 ."
+  pad "Cm _ _ _ Ab _ _ _"
+  drums "k x o x k x o x"
+}</pre>
+<p>Each word of music lasts half a beat. A dot is a rest and <code>_</code> holds the last note. Start it with <code>play(Theme)</code>.</p>
+
+<h2 id="rules">Rules, goals and playtests</h2>
+<p>An <code>always</code> rule is checked on every tick. A <code>goal</code> is something a player should be able to reach. A <code>playtest</code> is a short script with checks:</p>
+<pre data-in="top">always "never lost for good" { Hero.position.y &gt; -30 m }
+goal "score a point" { score &gt;= 1 }
+playtest "a jump leaves the ground" {
+  run 0.5 s
+  hold jump, move = vec2(0, 1) for 0.2 s
+  expect Hero.velocity.y &gt; 2 m/s
+  expect grounded(Hero) within 3 s
+}</pre>
+<p>Start with <code>game "Idea" sketch</code>, where unit mistakes are only warnings. Change it to <code>ship</code> when the idea is good. Then unit mistakes stop the game, and it needs at least one rule or playtest.</p>
+
+<h2 id="bots">Bots and replays</h2>
+<p><code>koalistic explore game.koala --save bugs</code> sends in the bots. They try to break your rules and reach your goals, and each bug comes back as the shortest replay they could make. <code>koalistic replay</code> plays one again and tells you when it's fixed.</p>
+<p>The same game, seed and inputs always give the same result, on any computer. Bots can still miss things, so a clean report is a good sign and not a guarantee.</p>
+
+<h2 id="online">Playing together</h2>
+<p>Add <code>players 4</code>, and inputs belong to a player:</p>
+<pre data-check>game "Bumper" ship
+rate 60 Hz
+players 4
+input { move: stick }
+
+body Ice { shape = box(12 m, 0.4 m, 12 m); material = ice; position = vec3(0, -0.2 m, 0); fixed = true }
+body Player[4] {
+  shape = cylinder(0.6 m, 0.7 m)
+  material = rubber
+  position = vec3((index - 1.5) * 2 m, 0.36 m, 0)
+}
+
+tick {
+  for p in Player {
+    p.active = p.here
+    push(p, vec3(p.move.x, 0, -p.move.y) * p.mass * 8 m/s^2)
+  }
+}
+
+view { chase(Player[me], 6 m, 5 m) }
+always "nobody flies" { all p in Player: p.position.y &lt; 5 m }</pre>
+<p>Run <code>koalistic play</code> on one computer. Everyone opens the address it shows, one person makes a room, and the others type its code. There is nothing else to write: only button presses are sent, and each device works out the rest and stays in step. For players in other places, run it on any computer they can all reach.</p>
+
+<h2 id="flat">2D games</h2>
+<p>Use <code>state</code> and <code>draw</code> instead of bodies, and work out the movement yourself:</p>
 <pre data-check>game "Bounce" ship
-
 input { kick }
-
-const GRAVITY = 9.81 m/s^2
 
 state {
   y = 4 m
@@ -64,7 +220,7 @@ state {
 
 tick {
   if kick.pressed { vy = 7 m/s }
-  vy -= GRAVITY * dt
+  vy -= 9.81 m/s^2 * dt
   y += vy * dt
   if y &lt; 0 m {
     y = 0 m
@@ -78,122 +234,37 @@ draw {
   circle(0 m, y, 0.3 m, "#f4b860")
 }
 
-always "stays above the floor" { y >= 0 m }
+always "stays above the floor" { y &gt;= 0 m }</pre>
+<p><code>entity Coin[20] { x = 0 m }</code> makes a group of things without physics.</p>
 
-playtest "settles down" {
-  run 12 s
-  expect abs(vy) &lt; 0.5 m/s
-}</pre>
-<p><code>tick</code> runs 60 times a second. <code>dt</code> is the length of one tick, so <code>speed * dt</code> is how far something moves in that tick.</p>
+<h2 id="models">Your own models</h2>
+<p>Any program that saves <code>.glb</code> files works, such as Blender. Put the file next to your game and say how tall it is:</p>
+<pre data-in="top">body Fox { shape = model("fox.glb", 0.8 m); material = leather; position = vec3(0, 1 m, 3 m) }</pre>
+<p>In <code>view</code>, <code>animate(Fox, "Run", time)</code> plays one of its movements. Colours, pictures and bones all come along. Save the file without compression.</p>
 
-<h2 id="units">Units</h2>
-<p>A number can carry a unit: <code>3 m</code>, <code>9.81 m/s^2</code>, <code>60 kN/m</code>, <code>45 deg</code>. Write compound units without spaces. Koalistic converts everything to metres, kilograms and seconds, so <code>50 cm + 1 m</code> is <code>1.5 m</code>.</p>
+<h2 id="fit">Learning from a video</h2>
+<p>Mark a number with <code>tune</code>, give it a range, and say what it should match. <a href="measure.html">Measure a video</a> to get the file, then run <code>koalistic fit game.koala --write</code>:</p>
+<pre data-in="top">tune GRIP = 0.6 in 0.1..1.2
+match "slide.csv" { distance = Hero.position.z }</pre>
+
+<h2 id="agents">Working with an AI agent</h2>
+<p>Give your agent <a href="llms.txt">llms.txt</a>, which holds the whole language. Better still, connect the tool server, <code>koalistic mcp</code>, so that it can check, play, photograph and test the game itself. The <a href="./#agents">home page</a> has the settings.</p>
+<p>From a shell, every command takes <code>--json</code>. These two save the most time:</p>
+<pre>koalistic run game.koala --inputs '[{"for":1,"move":[0,1]},{"for":0.1,"jump":true}]' --watch Ball.position,score
+koalistic look game.koala shot.png --at 2</pre>
+
+<h2 id="share">Sharing your game</h2>
+<p><code>koalistic build game.koala</code> packs the game and its engine into one web page of about 400 KB. Open it, send it, or put it on any website. It works offline.</p>
+
+<h2 id="limits">What it can't do</h2>
 <ul>
-  <li><strong>Length:</strong> <code>m cm mm km ft inch</code></li>
-  <li><strong>Mass:</strong> <code>kg g</code></li>
-  <li><strong>Time:</strong> <code>s ms h Hz</code></li>
-  <li><strong>Force, energy, power, pressure:</strong> <code>N kN J W Pa</code></li>
-  <li><strong>Angle:</strong> <code>deg rad</code></li>
-  <li><strong>Screen:</strong> <code>px</code>, which never mixes with metres</li>
+  <li>Draw a whole city. A few hundred moving things is comfortable, and resting ones cost almost nothing.</li>
+  <li>Break or bend solid things, or let cloth push on bodies.</li>
+  <li>Cast live shadows from every lamp. The sun and one spotlight do. Photo mode does them all.</li>
+  <li>Read compressed .glb files.</li>
+  <li>Host online rooms by itself. One computer has to run <code>koalistic play</code>.</li>
 </ul>
-<p>Multiplying and dividing combine units. Adding, subtracting, comparing and assigning need the same unit on both sides. A plain <code>0</code> fits any unit. Unit names such as <code>m</code> and <code>s</code> can't be variable names.</p>
-
-<h2 id="tick">State and tick</h2>
-<p><code>state</code> is everything the game remembers. Only <code>tick</code> can change it. Its type comes from the starting value, or you can write it: <code>speed: m/s = 0</code>.</p>
-<pre>let push = STIFFNESS * gap      // can't change
-var lives = 3                   // can change, until the end of the block
-if y &lt; 0 m { y = 0 m } else { grounded = false }
-for i in 0..5 { total += i }    // 0, 1, 2, 3, 4
-let speed = if boost then 9 m/s else 4 m/s</pre>
-<p>Join conditions with <code>and</code>, <code>or</code> and <code>not</code>. An input such as <code>jump</code> is true while it's held, and <code>jump.pressed</code> is true only on the first tick of a press.</p>
-<p>There is no <code>while</code> loop and a function can't call itself, so a tick always finishes.</p>
-
-<h2 id="entities">Entities</h2>
-<p>An entity is a fixed number of things with the same fields. <code>index</code> counts up from 0.</p>
-<pre data-check>game "Falling Crates" ship
-
-entity Crate[6] {
-  x = index * 2 m
-  y = random(3 m, 9 m)
-  vy = 0 m/s
-}
-
-tick {
-  for c in Crate {
-    c.vy -= 9.81 m/s^2 * dt
-    c.y = max(c.y + c.vy * dt, 0 m)
-  }
-}
-
-always "no crate falls through" { all c in Crate: c.y >= 0 m }
-goal "they all land" { all c in Crate: c.y == 0 m }</pre>
-<p>Use <code>all</code>, <code>any</code> and <code>count</code> to ask about every one. <code>Crate[0].x</code> reaches one directly.</p>
-
-<h2 id="functions">Functions</h2>
-<pre>fn spring(gap: m, stiffness: N/m) -> N {
-  return max(gap * stiffness, 0 N)
-}</pre>
-<p>Functions say the unit of each value they take and give back. They can read state but not change it. The types are units, <code>num</code>, <code>bool</code>, <code>vec2 m</code> and <code>vec3 m/s</code>.</p>
-
-<h2 id="rules">Rules and goals</h2>
-<p>An <code>always</code> rule is checked after every tick, in playtests and by bots. A <code>goal</code> is something a player should be able to reach.</p>
-<pre>always "on the map" { abs(x) &lt;= 10 m and y >= 0 m }
-goal "reach the flag" { x > 9 m }</pre>
-<p>You also get one rule for free: every number has to stay a real number, so dividing by zero is always reported.</p>
-
-<h2 id="playtests">Playtests</h2>
-<p>A playtest is a short script with a check at the end.</p>
-<pre>playtest "a jump clears the gap" {
-  set x = 4 m
-  hold jump for 0.1 s
-  hold right, jump for 0.5 s
-  run 1 s
-  expect x > 7 m
-  expect grounded within 2 s
-}</pre>
-
-<h2 id="bots">Bots and replays</h2>
-<p><code>koalistic explore game.koala --save bugs</code> sends in the bots and saves a replay of each bug. <code>koalistic replay game.koala bugs/on-the-map.replay.json</code> plays it back and says whether the bug is <strong>reproduced</strong> or <strong>fixed</strong>.</p>
-<pre>explore { bots 300; time 60 s }</pre>
-<p>Some bots do nothing, some mash buttons, some lean on one input and some are patient. After the first group, the rest carry on from situations that were rarely seen, which is how they climb levels that random play can't. Bots can still miss things, so a clean report is a good sign and not a guarantee.</p>
-<p>The same seed always gives the same report. Random numbers come from <code>random(low, high)</code> and follow the seed too.</p>
-
-<h2 id="draw">Drawing</h2>
-<p><code>draw</code> shows the game and can't change it. Distances are in metres, and up is positive.</p>
-<ul>
-  <li><code>camera(x, y, width)</code> looks at a point with that many metres across</li>
-  <li><code>background(color)</code></li>
-  <li><code>circle(x, y, radius, color)</code></li>
-  <li><code>box(x, y, width, height, color)</code>, where x and y are the middle</li>
-  <li><code>line(x1, y1, x2, y2, thickness, color)</code></li>
-  <li><code>label(x, y, "Score", score)</code></li>
-</ul>
-
-<h2 id="modes">Sketch and ship</h2>
-<p>Start with <code>game "Idea" sketch</code>. Unit mistakes are only warnings, so you can move fast. Change it to <code>ship</code> when the idea is good: unit mistakes stop the game, and you need at least one rule or playtest. <code>--ship</code> does the same from the command line, which is handy for automated checks.</p>
-
-<h2 id="builtins">Built-in functions</h2>
-<p><strong>Numbers:</strong> <code>abs min max clamp sign floor ceil round sqrt mod lerp</code>. <strong>Angles:</strong> <code>sin cos tan atan2</code>. <strong>Vectors:</strong> <code>vec2 vec3 length normalize distance dot cross</code>, with parts <code>.x .y .z</code>. <strong>Chance:</strong> <code>random</code>. <strong>Values:</strong> <code>dt time PI</code>. Whole-number powers use <code>^</code>, as in <code>x^2</code>.</p>
-
-<h2 id="errors">Error codes</h2>
-<div class="scroll"><table>
-<thead><tr><th scope="col">Code</th><th scope="col">Meaning</th></tr></thead>
-<tbody>
-<tr><th scope="row">K001</th><td>The code can't be read, often a missing bracket or an unknown unit</td></tr>
-<tr><th scope="row">K101</th><td>A name that doesn't exist</td></tr>
-<tr><th scope="row">K102</th><td>A name used twice</td></tr>
-<tr><th scope="row">K103</th><td>A name that belongs to a unit or a built-in</td></tr>
-<tr><th scope="row">K104</th><td>An entity number that is too high</td></tr>
-<tr><th scope="row">K201</th><td>Units that don't match</td></tr>
-<tr><th scope="row">K202</th><td>The wrong kind of value, such as text where a number belongs</td></tr>
-<tr><th scope="row">K203</th><td>An angle without <code>deg</code> or <code>rad</code></td></tr>
-<tr><th scope="row">K301</th><td>Changing something that can't change here</td></tr>
-<tr><th scope="row">K302</th><td>A function that ends up calling itself</td></tr>
-<tr><th scope="row">K303</th><td>Something used in a block that doesn't allow it</td></tr>
-<tr><th scope="row">K401</th><td>Ship mode without a rule or playtest</td></tr>
-</tbody></table></div>
-<p>Add <code>--json</code> to any command to get these as data.</p>
 </main>
-<footer class="wrap">Koalistic is free under the MIT license. It's a project by <a href="https://davidsandyofficial.com/">David Sandy</a>, who also runs <a href="https://sandymusiclab.com/">Sandy Music Lab</a> and <a href="https://narrowgatejc.com/">Narrow Gate JC</a>.</footer>
+<footer class="wrap">Koalistic is free under the <a href="https://github.com/davidsandyofficial/koalistic/blob/main/LICENSE">MIT license</a>. It's a project by <a href="https://davidsandyofficial.com/">David Sandy</a>, who also runs <a href="https://sandymusiclab.com/">Sandy Music Lab</a> and <a href="https://narrowgatejc.com/">Narrow Gate JC</a>.</footer>
 </body>
 </html>

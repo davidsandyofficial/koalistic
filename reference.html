@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Koalistic reference: every function, material, joint and error</title>
+<meta name="description" content="The full reference for the Koalistic game programming language: grammar, units, 3D shapes, real materials, physics joints, camera, light, sound, music and error codes.">
+<link rel="canonical" href="https://davidsandyofficial.github.io/koalistic/reference.html">
+<meta name="author" content="David Sandy">
+<meta name="theme-color" content="#1f6b4a">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Koalistic">
+<meta property="og:title" content="Koalistic reference">
+<meta property="og:description" content="Every function, material, joint and error code in the Koalistic game language.">
+<meta property="og:url" content="https://davidsandyofficial.github.io/koalistic/reference.html">
+<meta property="og:image" content="https://davidsandyofficial.github.io/koalistic/assets/social.png">
+<link rel="icon" href="assets/koala.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": "Koalistic language reference",
+  "description": "Every rule, function, material, joint, sound and error code in the Koalistic game programming language.",
+  "url": "https://davidsandyofficial.github.io/koalistic/reference.html",
+  "about": { "@id": "https://davidsandyofficial.github.io/koalistic/#language" },
+  "author": { "@type": "Person", "@id": "https://davidsandyofficial.com/#david-sandy", "name": "David Sandy", "url": "https://davidsandyofficial.com/" }
+}
+</script>
+</head>
+<body>
+<header class="wrap top">
+  <a class="brand" href="./"><img src="assets/koala.svg" alt="" width="32" height="32">Koalistic</a>
+  <nav aria-label="Main"><a href="./#games">Games</a><a href="guide.html">Guide</a><a href="https://github.com/davidsandyofficial/koalistic">GitHub</a></nav>
+</header>
+<main class="wrap guide">
+<h1>Koalistic reference</h1>
+<p>Everything in version 0.2.0, written from the same tables the compiler uses. New here? Start with the <a href="guide.html">guide</a>. Working with a coding agent? Give it <a href="llms.txt">llms.txt</a>, which is this page as plain text.</p>
+<ul class="toc">
+  <li><a href="#rules-of-the-language">Rules of the language</a></li>
+  <li><a href="#sections">Sections</a></li>
+  <li><a href="#bodies">Bodies</a></li>
+  <li><a href="#the-world-block">The world block</a></li>
+  <li><a href="#shapes">Shapes</a></li>
+  <li><a href="#materials">Materials</a></li>
+  <li><a href="#joints">Joints</a></li>
+  <li><a href="#acting-on-the-world-tick-only">Acting on the world (tick only)</a></li>
+  <li><a href="#asking-about-the-world">Asking about the world</a></li>
+  <li><a href="#the-view-block-3d">The view block (3D)</a></li>
+  <li><a href="#the-hud-block">The hud block</a></li>
+  <li><a href="#the-draw-block-2d">The draw block (2D)</a></li>
+  <li><a href="#sounds">Sounds</a></li>
+  <li><a href="#maths">Maths</a></li>
+  <li><a href="#error-codes">Error codes</a></li>
+</ul>
+
+<h2 id="rules-of-the-language">Rules of the language</h2>
+<ul>
+<li>One statement per line, or separate them with <code>;</code>. Comments start with <code>//</code>. Sections can come in any order.</li>
+<li>Units follow a number: <code>3 m</code>, <code>9.81 m/s^2</code>, <code>45 deg</code>, <code>800 lm</code>. No spaces inside a compound unit. Units: m mm cm km ft inch kg g s ms h Hz N kN J W kW Pa kPa MPa GPa K lm lx px rad deg.</li>
+<li><code>+ - &lt; &gt; ==</code> and assignment need matching units. <code>*</code> and <code>/</code> combine units. A plain <code>0</code> fits any unit. Angles are plain numbers, but a literal angle needs <code>deg</code> or <code>rad</code>.</li>
+<li>In 3D: x is right, y is up, and forward is -z. Positions are in metres and are the centre of a thing.</li>
+<li>Types: a unit such as <code>m/s</code>, or <code>num</code>, <code>bool</code>, <code>color</code>, <code>rot</code>, <code>vec2 m</code>, <code>vec3 m/s</code>, the name of an enum, or the name of a body or entity.</li>
+<li>Statements: <code>let x = v</code> (fixed), <code>var x = v</code> (can change), <code>x = v</code>, <code>+= -= *= /=</code>, <code>if c { } else if d { } else { }</code>, <code>for c in Crate { }</code>, <code>for i in 0..10 { }</code>, <code>return v</code>. There is no <code>while</code> and no recursion.</li>
+<li>Expressions: <code>and or not</code>, <code>if c then a else b</code>, <code>x^2</code> (whole powers), <code>all c in E: cond</code>, <code>any c in E: cond</code>, <code>count c in E: cond</code>, <code>sum c in E: value</code>, <code>E[i].field</code>, <code>c.index</code>, <code>v.x</code>. A colour is text like <code>"#3b7a57"</code>.</li>
+<li><code>rot * vec3</code> turns a vector; <code>rot * rot</code> adds rotations. Write <code>vec3(0, 1, 0) * 5 m/s</code> or <code>vec3(0 m/s, 5 m/s, 0 m/s)</code>.</li>
+<li>Only <code>tick</code>, and functions without <code>-&gt;</code>, can change anything. <code>fn name(a: type) -&gt; type { }</code> works something out; <code>fn name(a: type) { }</code> is an action called from tick.</li>
+<li>Names can't be units (m, s, g, h, N, J, W ...), language words or names already used. Words like <code>speed</code>, <code>mass</code> and <code>material</code> are free to use.</li>
+<li>Inputs: <code>input { jump, move: stick, look: turn }</code>. A button is true while held, and <code>jump.pressed</code> and <code>jump.released</code> are true for one tick. A stick is a vec2 from -1 to 1, with y up. A turn is a vec2 of radians since the last tick. Phones get on-screen controls for all of them automatically.</li>
+<li><code>players 4</code> makes a game for 4. Then inputs belong to <code>Player[i]</code>: <code>for p in Player { if p.jump.pressed { ... } }</code>. <code>p.here</code> is false for someone who left. You can declare <code>body Player[4] { ... }</code> yourself. In view and hud, <code>me</code> is the number of the player at this screen. Online play needs no other code.</li>
+<li><code>sketch</code> turns unit mistakes into warnings. <code>ship</code> makes them errors and needs at least one <code>always</code> or <code>playtest</code>.</li>
+<li>The same game, seed and inputs always give the same bits, on every computer. <code>random(lo, hi)</code> works in tick and starting values.</li>
+</ul>
+<h2 id="sections">Sections</h2>
+<ul>
+<li><code>game "Name" sketch|ship</code>, <code>rate 60 Hz</code> (1 to 1000; use 60 for 3D), <code>players 2</code>, <code>input { }</code></li>
+<li><code>const NAME = value</code>, <code>enum Phase { Menu, Playing }</code> (use as <code>Phase.Menu</code>)</li>
+<li><code>state { score = 0 }</code>, <code>keep { best }</code> (state values remembered between games)</li>
+<li><code>entity Coin[20] { x = 0 m; taken = false }</code>: a group of things without physics. <code>index</code> is each one's number.</li>
+<li><code>body Crate[20] { shape = ...; material = ...; position = ...; hits = 0 }</code>: a group with real physics, drawn for you. Leave out <code>[20]</code> for a single one, then use it by name: <code>Car.velocity</code>.</li>
+<li><code>joint Name = hinge(...)</code> or <code>joint Name[9] = rope(Bead[index], Bead[index + 1], 0.3 m)</code></li>
+<li><code>world { }</code>, <code>material Name { like = rubber; bounce = 0.95 }</code></li>
+<li><code>cloth Flag { width = 2 m; height = 1.2 m; position = vec3(...); pin = "left" }</code> (pin: "top", "left", "corners" or "none"; also grid, facing, material, color, weight)</li>
+<li><code>tick { }</code>, <code>view { }</code> (3D camera and light), <code>hud { }</code> (words on screen), <code>draw { }</code> (2D pictures)</li>
+<li><code>sound Ping { tone("sine", 880 Hz, 440 Hz, 0.2 s) }</code>, <code>music Theme { tempo 96; bass "C2 . G2 ."; pad "Cm _ Ab _"; drums "k.x.o.x." }</code>. Each word of music lasts half a beat: notes like C4 or F#3, chords like Am or C4+E4+G4, <code>.</code> rests and <code>_</code> holds. Instruments: bass pad pluck bells strings lead flute piano drums (k kick, o snare, x hat, t tom). Add <code>once</code> to play it one time.</li>
+<li><code>always "label" { condition }</code> must stay true; bots try to break it. <code>goal "label" { condition }</code> should be reachable.</li>
+<li><code>playtest "label" { run 1 s; hold jump, move = vec2(0, 1) for 0.5 s; hold Player[1].fire for 1 s; set x = 3 m; expect cond; expect cond within 2 s }</code></li>
+<li><code>explore { bots 30; time 20 s }</code></li>
+<li><code>tune BOUNCE = 0.7 in 0.3..0.95</code> and <code>match "real.csv" { height = Ball.position.y }</code>: <code>koalistic fit</code> finds the values that match something measured, such as a video of a real ball. The file needs a <code>time</code> column in seconds.</li>
+</ul>
+
+<h2 id="bodies">Bodies</h2>
+<p>Every body has these fields, plus any of your own. All can be read and changed in tick, except shape, material and mass.</p>
+<ul>
+<li><code>shape</code> (shape): needed: sphere(), box(), capsule() and so on</li>
+<li><code>material</code> (material): a real material such as oak or steel; decides weight, grip, bounce, sound and looks. Default plastic</li>
+<li><code>position</code> (vec3 m): where its centre of mass is</li>
+<li><code>velocity</code> (vec3 m/s): how it moves</li>
+<li><code>facing</code> (rot): which way it is turned</li>
+<li><code>spin</code> (vec3 1/s): how it turns, about each axis</li>
+<li><code>mass</code> (kg): worked out from the material and shape unless you set it</li>
+<li><code>fixed</code> (bool): true for things that never get pushed, such as floors</li>
+<li><code>upright</code> (bool): true for characters that should not fall over</li>
+<li><code>ghost</code> (bool): true to notice touches without blocking anything</li>
+<li><code>active</code> (bool): false takes it out of the world; true puts it back</li>
+<li><code>visible</code> (bool): false hides it but keeps it solid</li>
+<li><code>color</code> (color): paints it, instead of the material's own colour</li>
+</ul>
+<h2 id="the-world-block">The world block</h2>
+<ul>
+<li><code>gravity</code> (m/s^2): 9.81 m/s^2 unless you change it; a vec3 can point anywhere</li>
+<li><code>air</code> (kg/m^3): air density, 1.2 kg/m^3 unless you change it; 0 for no drag</li>
+<li><code>wind</code> (vec3 m/s): moving air</li>
+<li><code>water</code> (m): height of the water; leave out for no water</li>
+<li><code>waves</code> (m): height of the waves, trough to crest</li>
+<li><code>quiet</code> (bool): true turns off the automatic sounds of things that touch</li>
+</ul>
+<h2 id="shapes">Shapes</h2>
+<ul>
+<li><code>sphere(radius: m) -&gt; shape</code>: a ball</li>
+<li><code>box(width: m, height: m, depth: m) -&gt; shape</code>: a box, centred</li>
+<li><code>capsule(radius: m, height: m) -&gt; shape</code>: a cylinder with round ends, good for characters</li>
+<li><code>cylinder(radius: m, height: m) -&gt; shape</code>: an upright cylinder</li>
+<li><code>cone(radius: m, height: m) -&gt; shape</code>: an upright cone</li>
+<li><code>ground() -&gt; shape</code>: endless flat ground</li>
+<li><code>terrain(height: fn, across: m, cell: m) -&gt; shape</code>: land from a function fn hills(x: m, z: m) -&gt; m</li>
+<li><code>compound(shape: shape, offset: vec3 m, ...pairs) -&gt; shape</code>: several shapes stuck together, each with an offset</li>
+<li><code>model(file: text, tall: m) -&gt; shape</code>: a .glb 3D model, scaled to this height</li>
+</ul>
+
+<h2 id="materials">Materials</h2>
+<p>One word decides how a thing weighs, slides, bounces, sounds and looks.</p>
+<ul>
+<li>steel: 7850 kg/m^3, friction 0.57, bounce 0.72, metal</li>
+<li>iron: 7870 kg/m^3, friction 0.6, bounce 0.6, metal</li>
+<li>rust: 7000 kg/m^3, friction 0.7, bounce 0.35</li>
+<li>aluminium: 2700 kg/m^3, friction 0.5, bounce 0.65, metal</li>
+<li>copper: 8960 kg/m^3, friction 0.5, bounce 0.55, metal</li>
+<li>brass: 8500 kg/m^3, friction 0.45, bounce 0.6, metal</li>
+<li>gold: 19300 kg/m^3, friction 0.45, bounce 0.4, metal</li>
+<li>silver: 10490 kg/m^3, friction 0.45, bounce 0.5, metal</li>
+<li>chrome: 7190 kg/m^3, friction 0.41, bounce 0.7, metal</li>
+<li>oak: 720 kg/m^3, friction 0.45, bounce 0.5</li>
+<li>pine: 510 kg/m^3, friction 0.45, bounce 0.45</li>
+<li>walnut: 640 kg/m^3, friction 0.42, bounce 0.48</li>
+<li>bark: 420 kg/m^3, friction 0.7, bounce 0.25</li>
+<li>cork: 180 kg/m^3, friction 0.65, bounce 0.6</li>
+<li>cardboard: 200 kg/m^3, friction 0.45, bounce 0.25</li>
+<li>paper: 800 kg/m^3, friction 0.45, bounce 0.2</li>
+<li>concrete: 2400 kg/m^3, friction 0.75, bounce 0.6</li>
+<li>brick: 1920 kg/m^3, friction 0.65, bounce 0.5</li>
+<li>asphalt: 2350 kg/m^3, friction 0.85, bounce 0.45</li>
+<li>granite: 2700 kg/m^3, friction 0.6, bounce 0.65</li>
+<li>marble: 2710 kg/m^3, friction 0.45, bounce 0.62</li>
+<li>rock: 2650 kg/m^3, friction 0.65, bounce 0.5</li>
+<li>ceramic: 2400 kg/m^3, friction 0.45, bounce 0.6</li>
+<li>tile: 2300 kg/m^3, friction 0.5, bounce 0.6</li>
+<li>glass: 2500 kg/m^3, friction 0.4, bounce 0.68, see-through</li>
+<li>plaster: 1200 kg/m^3, friction 0.6, bounce 0.35</li>
+<li>sand: 1600 kg/m^3, friction 0.65, bounce 0.05</li>
+<li>soil: 1400 kg/m^3, friction 0.7, bounce 0.1</li>
+<li>grass: 1300 kg/m^3, friction 0.5, bounce 0.3</li>
+<li>gravel: 1700 kg/m^3, friction 0.7, bounce 0.15</li>
+<li>snow: 300 kg/m^3, friction 0.2, bounce 0.02</li>
+<li>ice: 917 kg/m^3, friction 0.03, bounce 0.35, see-through</li>
+<li>rubber: 1150 kg/m^3, friction 1, bounce 0.82</li>
+<li>plastic: 1050 kg/m^3, friction 0.35, bounce 0.55</li>
+<li>foam: 40 kg/m^3, friction 0.7, bounce 0.4</li>
+<li>leather: 900 kg/m^3, friction 0.55, bounce 0.6</li>
+<li>cloth: 400 kg/m^3, friction 0.55, bounce 0.1</li>
+<li>skin: 1010 kg/m^3, friction 0.7, bounce 0.2</li>
+<li>wax: 930 kg/m^3, friction 0.4, bounce 0.2</li>
+<li>tennis: 370 kg/m^3, friction 0.6, bounce 0.75</li>
+</ul>
+<p>Make your own with <code>material Name { like = oak; ... }</code>. It can set: like (material), density (kg/m^3), friction (num), bounce (num), stiffness (Pa), damping (num), rolling (num), color (color), roughness (num), metal (bool), clear (num), tint (color), glow (num). <code>glow</code> is brightness in candela per square metre; 5000 is a bright screen or sign.</p>
+
+<h2 id="joints">Joints</h2>
+<p><code>world</code> can stand in for the second body. Joined bodies don't bump into each other.</p>
+<ul>
+<li><code>ball(a: body, b: body|world, at: vec3 m) -&gt; joint</code>: a ball and socket at a point</li>
+<li><code>hinge(a: body, b: body|world, at: vec3 m, axis: vec3 num, from?: angle, to?: angle) -&gt; joint</code>: turns about one axis, between two angles if you give them</li>
+<li><code>weld(a: body, b: body|world, at: vec3 m) -&gt; joint</code>: glued</li>
+<li><code>slider(a: body, b: body|world, axis: vec3 num) -&gt; joint</code>: moves along one line, such as a lift</li>
+<li><code>rope(a: body, b: body|point, length: m) -&gt; joint</code>: can go slack but never longer</li>
+<li><code>spring(a: body, b: body|point, length: m, stiffness: N/m, damping: N*s/m) -&gt; joint</code>: pulls and pushes back to its length</li>
+<li><code>wheel(car: body, at: vec3 m, radius: m, travel: m, stiffness: N/m, damping: N*s/m) -&gt; joint</code>: a sprung wheel with a real tyre; <code>at</code> is measured from the car</li>
+</ul>
+<p>You can read these from a joint:</p>
+<ul>
+<li><code>angle</code> (num): how far a hinge or wheel has turned</li>
+<li><code>spin</code> (1/s): how fast a wheel turns</li>
+<li><code>load</code> (N): weight on a wheel</li>
+<li><code>slip</code> (num): how much a tyre slides; over about 0.15 it squeals</li>
+<li><code>squash</code> (m): how far a wheel's spring is pressed in</li>
+<li><code>broken</code> (bool): true after cut()</li>
+</ul>
+
+<h2 id="acting-on-the-world-tick-only">Acting on the world (tick only)</h2>
+<ul>
+<li><code>push(b: body, force: vec3 N, at?: vec3 m)</code>: pushes for this tick; call it every tick to keep pushing. At a point, it also turns the body</li>
+<li><code>kick(b: body, impulse: vec3 kg*m/s, at?: vec3 m)</code>: one sudden hit</li>
+<li><code>twist(b: body, torque: vec3 N*m)</code>: turns it for this tick</li>
+<li><code>walk(b: body, velocity: vec3 m/s, grip?: m/s^2)</code>: moves a character sideways towards a speed, leaving falling alone</li>
+<li><code>motor(j: joint, speed: 1/s, torque: N*m)</code>: drives a hinge at a speed, using at most this torque</li>
+<li><code>slide(j: joint, speed: m/s, force: N)</code>: drives a slider at a speed, using at most this force</li>
+<li><code>steer(wheel: joint, angle: angle)</code>: turns a wheel; positive is right</li>
+<li><code>drive(wheel: joint, torque: N*m)</code>: engine torque on a wheel; negative is reverse</li>
+<li><code>brake(wheel: joint, torque: N*m)</code>: brake torque on a wheel</li>
+<li><code>cut(j: joint)</code>: breaks a joint for good</li>
+<li><code>play(sound: sound, volume?: num, pitch?: num)</code>: plays a sound, or starts music</li>
+<li><code>play_at(sound: sound, at: vec3 m, volume?: num, pitch?: num)</code>: plays a sound from a place in the world</li>
+<li><code>stop(sound: sound)</code>: stops music</li>
+</ul>
+<h2 id="asking-about-the-world">Asking about the world</h2>
+<ul>
+<li><code>touching(a: body, b: body|group) -&gt; bool</code>: are they in contact? b can be one body or a whole group</li>
+<li><code>grounded(b: body) -&gt; bool</code>: is something underneath holding it up?</li>
+<li><code>impact(b: body) -&gt; m/s</code>: speed of the hardest knock it took this tick</li>
+<li><code>speed(b: body) -&gt; m/s</code>: how fast it moves</li>
+<li><code>ray(from: vec3 m, direction: vec3 any, most: m, skip?: body) -&gt; m</code>: distance to the first solid thing, or <code>most</code> when nothing is there</li>
+<li><code>sees(from: vec3 m, b: body, skip?: body) -&gt; bool</code>: can this point see the body with nothing in the way?</li>
+<li><code>way(from: vec3 m, to: vec3 m, clearance?: m) -&gt; vec3 num</code>: the direction to walk to get there around fixed bodies; zero when there is no way</li>
+<li><code>water_height(at: vec3 m) -&gt; m</code>: height of the water surface there, waves included</li>
+<li><code>every(gap: s) -&gt; bool</code>: true on one tick in each gap: if every(2 s) { ... }</li>
+</ul>
+
+<h2 id="the-view-block-3d">The view block (3D)</h2>
+<p>Bodies are drawn for you. Without a view block you still get daylight and a camera you can drag.</p>
+<ul>
+<li><code>camera(eye: vec3 m, target: vec3 m)</code>: where the camera is and what it looks at</li>
+<li><code>chase(b: body, behind: m, above: m)</code>: a camera that follows smoothly behind a body</li>
+<li><code>orbit(centre: vec3 m, distance: m)</code>: a camera the player can drag around</li>
+<li><code>lens(length: m)</code>: focal length on a full-frame camera: 24 mm is wide, 85 mm is close</li>
+<li><code>aperture(f: num)</code>: f-number: 1.8 blurs the background, 16 keeps everything sharp</li>
+<li><code>focus(distance: m)</code>: what distance is sharp; without it, the target is</li>
+<li><code>exposure(stops: num)</code>: brighter (+1 doubles) or darker</li>
+<li><code>sun(height: angle, bearing: angle)</code>: height above the horizon, and direction from north (-z) clockwise. Below 0 deg is night</li>
+<li><code>haze(amount: num)</code>: dust in the air: 1 is clear, 5 is hazy</li>
+<li><code>clouds(cover: num)</code>: from 0 (clear) to 1 (overcast)</li>
+<li><code>fog(sight: m)</code>: how far you can see</li>
+<li><code>lamp(at: vec3 m, power: lm, warmth?: K)</code>: a bulb: 800 lm at 2700 K is a warm room light</li>
+<li><code>spot(at: vec3 m, direction: vec3 any, spread: angle, power: lm, warmth?: K)</code>: a spotlight</li>
+<li><code>place(shape: shape, material: material, at: vec3 m, facing?: rot, color?: color)</code>: draws something that has no physics</li>
+<li><code>animate(b: body, clip: words, at: s)</code>: plays a movement stored in a model, such as "Run"; pass time to loop it. Movements without a name are "clip 1", "clip 2" and so on</li>
+<li><code>tag(at: vec3 m, ...)</code>: text that floats in the world, such as a name</li>
+<li><code>smoke(at: vec3 m, amount: num)</code>: smoke from a point while it is called</li>
+<li><code>fire(at: vec3 m, size: m)</code>: a flame with light and smoke</li>
+<li><code>sparks(at: vec3 m, amount: num)</code>: glowing sparks</li>
+<li><code>hear(sound: sound, at: vec3 m, pitch?: num, volume?: num)</code>: a looping sound that lasts while it is called, such as an engine</li>
+</ul>
+<h2 id="the-hud-block">The hud block</h2>
+<ul>
+<li><code>stat(name: words, ...)</code>: a small readout in the corner</li>
+<li><code>message(...)</code>: big words in the middle</li>
+<li><code>hint(...)</code>: a line of help at the bottom</li>
+<li><code>bar(name: words, amount: num, color?: color)</code>: a meter from 0 to 1</li>
+<li><code>crosshair()</code>: a small aiming mark</li>
+</ul>
+<h2 id="the-draw-block-2d">The draw block (2D)</h2>
+<p>Distances are in metres with y up: <code>camera(x, y, width)</code>, <code>background(color)</code>, <code>circle(x, y, r, color)</code>, <code>box(x, y, w, h, color)</code> centred, <code>line(x1, y1, x2, y2, thickness, color)</code>, <code>label(x, y, text or values...)</code>.</p>
+
+<h2 id="sounds">Sounds</h2>
+<p>Things that touch make the right sound by themselves. For the rest, write a <code>sound</code> block out of these layers:</p>
+<ul>
+<li><code>tone(wave: text, from: Hz, to: Hz, length: s, volume?: num)</code>: a sweep: "sine", "triangle", "square" or "saw"</li>
+<li><code>strike(material: material, size: m, volume?: num)</code>: the knock of a real material this big</li>
+<li><code>hiss(pitch: Hz, length: s, volume?: num)</code>: a burst of noise around a pitch: wind, a splash, a snare</li>
+<li><code>engine(cylinders: num)</code>: an engine at 1000 rpm; raise its pitch with hear()</li>
+<li><code>pause(length: s)</code>: what follows starts this much later</li>
+<li><code>file(name: text)</code>: a recorded sound such as "splash.mp3"</li>
+</ul>
+<p>Play them from tick with <code>play(Ping)</code> or <code>play_at(Ping, position)</code>, or keep one going from view with <code>hear(Motor, position, pitch, volume)</code>.</p>
+
+<h2 id="maths">Maths</h2>
+<p>Built-in values: <code>dt</code> (length of one tick), <code>time</code> (seconds so far), <code>PI</code>.</p>
+<ul>
+<li><code>abs(x)</code>: size without the sign</li>
+<li><code>min(a, b)</code>: the smaller</li>
+<li><code>max(a, b)</code>: the larger</li>
+<li><code>clamp(x, low, high)</code>: keeps x between two limits</li>
+<li><code>sign(x)</code>: -1, 0 or 1</li>
+<li><code>floor(x)</code>: rounds down</li>
+<li><code>ceil(x)</code>: rounds up</li>
+<li><code>round(x)</code>: rounds to the nearest whole number</li>
+<li><code>sqrt(x)</code>: square root, units included</li>
+<li><code>sin(angle)</code>: sine</li>
+<li><code>cos(angle)</code>: cosine</li>
+<li><code>tan(angle)</code>: tangent</li>
+<li><code>atan2(y, x)</code>: the angle of a direction</li>
+<li><code>lerp(a, b, t)</code>: blends numbers, vectors, colours or rotations</li>
+<li><code>mod(a, b)</code>: remainder that is never negative</li>
+<li><code>random(low, high)</code>: a random number; only in tick and starting values</li>
+<li><code>approach(x, target, most)</code>: moves x towards target by at most this much</li>
+<li><code>vec2(x, y)</code>: makes a vector</li>
+<li><code>vec3(x, y, z)</code>: makes a vector: x right, y up, z towards you</li>
+<li><code>length(v)</code>: how long a vector is</li>
+<li><code>normalize(v)</code>: the same direction, one long</li>
+<li><code>dot(a, b)</code>: how much two directions agree</li>
+<li><code>cross(a, b)</code>: a direction square to both</li>
+<li><code>distance(a, b)</code>: how far apart two points are</li>
+<li><code>exp(x: num) -&gt; num</code>: e to the power x</li>
+<li><code>log(x: num) -&gt; num</code>: the natural logarithm</li>
+<li><code>pow(x: num, power: num) -&gt; num</code>: x to any power; x^2 is quicker for whole powers</li>
+<li><code>asin(x: num) -&gt; num</code>: the angle whose sine is x</li>
+<li><code>acos(x: num) -&gt; num</code>: the angle whose cosine is x</li>
+<li><code>ease(x: num) -&gt; num</code>: turns 0 to 1 into a smooth start and stop</li>
+<li><code>noise(x: num, y?: num, z?: num) -&gt; num</code>: smooth random hills from about -1 to 1, the same every time</li>
+<li><code>rgb(r: num, g: num, b: num) -&gt; color</code>: a colour from three numbers from 0 to 1</li>
+<li><code>turn(axis: vec3 num, angle: angle) -&gt; rot</code>: a rotation about any axis</li>
+<li><code>yaw(angle: angle) -&gt; rot</code>: turns left (about up)</li>
+<li><code>pitch(angle: angle) -&gt; rot</code>: tips the nose up (about right)</li>
+<li><code>roll(angle: angle) -&gt; rot</code>: leans left (about back)</li>
+<li><code>look_along(direction: vec3 any) -&gt; rot</code>: the upright rotation that faces a direction</li>
+<li><code>forward(facing: rot) -&gt; vec3 num</code>: which way it faces</li>
+<li><code>rightward(facing: rot) -&gt; vec3 num</code>: its right-hand side</li>
+<li><code>upward(facing: rot) -&gt; vec3 num</code>: its top</li>
+<li><code>inverse(facing: rot) -&gt; rot</code>: the rotation that undoes this one</li>
+</ul>
+
+<h2 id="error-codes">Error codes</h2>
+<ul>
+<li>K001: syntax, or a unit that doesn't exist</li>
+<li>K101: an unknown name</li>
+<li>K102: a name used twice</li>
+<li>K103: a reserved name</li>
+<li>K104: an index past the end</li>
+<li>K201: units that don't match</li>
+<li>K202: the wrong kind of value</li>
+<li>K203: an angle without a unit</li>
+<li>K301: changing something that can't change here</li>
+<li>K302: a function that ends up calling itself</li>
+<li>K303: something used in a block where it isn't allowed</li>
+<li>K305: an input that doesn't say whose it is</li>
+<li>K401: ship mode without a rule or playtest</li>
+</ul>
+<p>Most errors come with the fix. <code>koalistic fix</code> applies the safe ones.</p>
+</main>
+<footer class="wrap">Koalistic is free under the <a href="https://github.com/davidsandyofficial/koalistic/blob/main/LICENSE">MIT license</a>. Made by <a href="https://davidsandyofficial.com/">David Sandy</a>, who also runs <a href="https://sandymusiclab.com/">Sandy Music Lab</a> and <a href="https://narrowgatejc.com/">Narrow Gate JC</a>.</footer>
+</body>
+</html>

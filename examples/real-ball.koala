@@ -1,0 +1,28 @@
+// Learns how bouncy a ball is from a film of it. Run: koalistic fit examples/real-ball.koala
+//
+// real-ball.csv was measured with measure.html from an animated test film in which the ball
+// keeps exactly 78% of its speed at each bounce, so the right answer is known. Measure your
+// own video to replace it.
+game "Real Ball" ship
+rate 120 Hz
+
+tune BOUNCE = 0.5 in 0.2..0.95
+
+material TestBall { like = rubber; bounce = BOUNCE; color = "#de6028" }
+
+body Floor { shape = ground(); material = TestBall; color = "#8a7f70"; fixed = true }
+body Ball {
+  shape = sphere(6 cm)
+  material = TestBall
+  position = vec3(0, 1.6 m, 0)
+}
+
+view {
+  camera(vec3(0, 0.9 m, 3.2 m), vec3(0, 0.8 m, 0))
+}
+hud { stat("Height", Ball.position.y) }
+
+match "real-ball.csv" { y = Ball.position.y }
+
+always "the ball stays above the floor" { Ball.position.y > 0 m }
+playtest "it comes to rest" { run 12 s; expect speed(Ball) < 0.05 m/s }

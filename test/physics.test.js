@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MATERIALS } from '../src/materials.js';
-import { about, yaw } from '../src/maths.js';
+import { about, inverse, rotate, yaw } from '../src/maths.js';
 import { SLOTS, createPhysics, surroundings } from '../src/physics.js';
 import * as shapes from '../src/shapes.js';
 
@@ -36,6 +36,14 @@ function lab(things, { links = [], ...env } = {}) {
   return world;
 }
 const close = (value, want, share, what) => assert.ok(Math.abs(value - want) <= Math.abs(want) * share, `${what}: got ${value}, the formula says ${want}`);
+/** Height, speed and spin, added up in joules. */
+const energy = (w) => w.list.reduce((sum, b, i) => {
+  if (b.$fixed) return sum;
+  const { mass, solid } = w.physics.bodies[i];
+  const spin = rotate(inverse(b.$facing), b.$spin);
+  const turning = [0, 1, 2].reduce((t, r) => t + spin[r] * (solid.spread[r * 3] * spin[0] + solid.spread[r * 3 + 1] * spin[1] + solid.spread[r * 3 + 2] * spin[2]), 0);
+  return sum + mass * (9.81 * b.$position[1] + (b.$velocity.reduce((t, v) => t + v * v, 0) + turning) / 2);
+}, 0);
 const floor = () => body(shapes.ground(), 'concrete', { fixed: true });
 
 test('a thrown ball follows the exact curve', () => {
@@ -166,10 +174,29 @@ test('a tower of ten boxes stands still and falls asleep', () => {
 test('a heap of capsules and cylinders does not sink or explode', () => {
   const things = [floor()];
   for (let i = 0; i < 12; i++) things.push(body(i % 2 ? shapes.capsule(0.15, 0.7) : shapes.cylinder(0.2, 0.4), 'pine', { at: [(i % 4) * 0.35, 0.6 + i * 0.35, (i % 3) * 0.3], facing: about([1, 0.3, 0], i) }));
-  const w = lab(things).run(8);
-  for (const b of w.list.slice(1)) {
-    assert.ok(b.$position[1] > 0.13, `sank to ${b.$position}`);
-    assert.ok(Math.hypot(...b.$velocity) < 1.5, `rolls away at ${b.$velocity}`); // round things do keep rolling
+  const w = lab(things);
+  // Knocks and friction use energy up, and nothing here can add any.
+  let before = energy(w);
+  for (let i = 0; i < 80; i++) {
+    const now = energy(w.run(0.1));
+    assert.ok(now < before * 1.004 + 0.05, `energy rose from ${before} J to ${now} J after ${w.time.toFixed(1)} s`);
+    before = now;
+  }
+  for (const b of w.list.slice(1)) assert.ok(b.$position[1] > 0.13, `sank to ${b.$position}`);
+});
+
+test('nothing gains energy, whatever falls on whatever', () => {
+  const kinds = [shapes.box(0.5, 0.3, 0.7), shapes.sphere(0.25), shapes.capsule(0.12, 0.8), shapes.cylinder(0.1, 0.9), shapes.cone(0.3, 0.7), shapes.compound(shapes.box(0.6, 0.1, 0.1), [0, 0, 0], shapes.box(0.1, 0.6, 0.1), [0.25, 0.2, 0])];
+  for (const material of ['steel', 'rubber', 'pine']) {
+    const things = [floor()];
+    kinds.forEach((shape, i) => things.push(body(shape, material, { at: [(i % 2) * 0.4, 1 + i * 0.9, (i % 3) * 0.3], facing: about([1, 2, 3], i + 0.5), spin: [i, 3 - i, 2] })));
+    const w = lab(things);
+    let before = energy(w);
+    for (let i = 0; i < 60; i++) {
+      const now = energy(w.run(0.1));
+      assert.ok(now < before * 1.004 + 0.05, `${material}: energy rose from ${before} J to ${now} J after ${w.time.toFixed(1)} s`);
+      before = now;
+    }
   }
 });
 

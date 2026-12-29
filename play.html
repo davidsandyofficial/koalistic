@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Play a Koalistic game</title>
+<meta name="description" content="Play one of the example games made with Koalistic, full screen in your browser.">
+<meta name="robots" content="noindex, follow">
+<meta name="theme-color" content="#0d1512">
+<link rel="icon" href="assets/koala.svg" type="image/svg+xml">
+<style>
+html, body { height: 100%; margin: 0; background: #0d1512; color: #dcefe3; overflow: hidden; overscroll-behavior: none; font: 1.05rem/1.5 system-ui, sans-serif; }
+#game { height: 100%; display: grid; place-items: center; text-align: center; }
+#game > p { padding: 1.5rem; }
+a { color: #7fd1a8; }
+</style>
+</head>
+<body>
+<div id="game"><p>Loading the game…</p></div>
+<noscript><p>This game needs JavaScript. <a href="./">Back to Koalistic</a></p></noscript>
+<script type="module" src="assets/play.js"></script>
+</body>
+</html>

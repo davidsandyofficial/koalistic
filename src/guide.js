@@ -30,6 +30,7 @@ body Land { shape = terrain(hills, 80 m, 1 m); material = grass; fixed = true }
 body Hero {
   shape = capsule(0.35 m, 1.7 m)
   material = leather
+  color = "#94a19b"
   position = vec3(0 m, hills(0 m, 6 m) + 0.9 m, 6 m)
   upright = true
 }
@@ -68,6 +69,12 @@ view {
   chase(Hero, 6 m, 2.6 m)
   sun(35 deg, 220 deg)
   clouds(0.4)
+  // Two ears and a nose. They have no physics, so they just come along.
+  let head = Hero.position + vec3(0, 0.6 m, 0)
+  for side in 0..2 {
+    place(sphere(0.17 m), cloth, head + Hero.facing * vec3((side * 2 - 1) * 0.33 m, 0.18 m, 0), Hero.facing, "#7d8a84")
+  }
+  place(sphere(0.08 m), rubber, head + Hero.facing * vec3(0, -0.02 m, -0.34 m))
 }
 
 hud {

@@ -3,20 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Koalistic: a game programming language that playtests your game</title>
-<meta name="description" content="Koalistic is a free, open-source game programming language. It checks physical units, replays every run exactly, and sends bots to find bugs. Try it in your browser.">
+<title>Koalistic: a game programming language with real 3D physics</title>
+<meta name="description" content="Koalistic is a free, open-source game programming language. One small text file gives you a 3D game with real materials, physics, light, sound and online play.">
 <link rel="canonical" href="https://davidsandyofficial.github.io/koalistic/">
 <meta name="author" content="David Sandy">
 <meta name="theme-color" content="#1f6b4a">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Koalistic">
-<meta property="og:title" content="Koalistic: a game programming language that playtests your game">
-<meta property="og:description" content="It checks your units, replays every run exactly, and sends bots to find the bugs. Free and open source.">
+<meta property="og:title" content="Koalistic: a game programming language with real 3D physics">
+<meta property="og:description" content="One small text file gives you a 3D game with real materials, physics, light, sound and online play. Made for people and AI agents. Free and open source.">
 <meta property="og:url" content="https://davidsandyofficial.github.io/koalistic/">
 <meta property="og:image" content="https://davidsandyofficial.github.io/koalistic/assets/social.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Koalistic, a game language that playtests your game, beside a ball breaking through a wall">
+<meta property="og:image:alt" content="A teal car drives through red dirt under a gate, beside the words: Koalistic, a game language where everything weighs something">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="assets/koala.svg" type="image/svg+xml">
 <link rel="stylesheet" href="assets/style.css">
@@ -28,32 +28,125 @@
       "@type": "SoftwareSourceCode",
       "@id": "https://davidsandyofficial.github.io/koalistic/#language",
       "name": "Koalistic",
-      "description": "A small game programming language with real physical units, exact replay, and bots that playtest your game and return the shortest replay of each bug they find.",
+      "description": "A small programming language and engine for 2D and 3D games, with real materials, physics, light, sound and online play. It checks physical units, replays every run exactly, and includes bots that find bugs and tools for AI agents.",
       "url": "https://davidsandyofficial.github.io/koalistic/",
+      "image": "https://davidsandyofficial.github.io/koalistic/assets/social.png",
       "codeRepository": "https://github.com/davidsandyofficial/koalistic",
       "programmingLanguage": "JavaScript",
       "runtimePlatform": "Node.js 20 or later, and modern web browsers",
       "license": "https://opensource.org/license/mit",
-      "version": "0.1.0",
+      "version": "0.2.0",
+      "dateModified": "2026-12-29",
       "isAccessibleForFree": true,
-      "author": { "@id": "https://davidsandyofficial.com/#david-sandy" }
+      "keywords": "game programming language, game engine, 3D physics, WebGL 2, AI agents, Model Context Protocol, units of measure",
+      "author": {
+        "@id": "https://davidsandyofficial.com/#david-sandy"
+      }
     },
     {
       "@type": "Person",
       "@id": "https://davidsandyofficial.com/#david-sandy",
       "name": "David Sandy",
       "url": "https://davidsandyofficial.com/",
-      "sameAs": ["https://github.com/davidsandyofficial", "https://sandymusiclab.com/", "https://narrowgatejc.com/"]
+      "sameAs": [
+        "https://github.com/davidsandyofficial",
+        "https://sandymusiclab.com/",
+        "https://narrowgatejc.com/"
+      ]
+    },
+    {
+      "@type": "WebSite",
+      "@id": "https://davidsandyofficial.github.io/koalistic/#site",
+      "url": "https://davidsandyofficial.github.io/koalistic/",
+      "name": "Koalistic",
+      "description": "Koalistic is a free, open-source game programming language. One small text file gives you a 3D game with real materials, physics, light, sound and online play.",
+      "publisher": {
+        "@id": "https://davidsandyofficial.com/#david-sandy"
+      }
     },
     {
       "@type": "FAQPage",
       "mainEntity": [
-        { "@type": "Question", "name": "What is Koalistic?", "acceptedAnswer": { "@type": "Answer", "text": "Koalistic is a free, open-source programming language for small games. It checks physical units before the game runs, replays every run exactly, and includes bots that play the game to find bugs." } },
-        { "@type": "Question", "name": "Is Koalistic a replacement for Unity or Unreal Engine?", "acceptedAnswer": { "@type": "Answer", "text": "No. Koalistic 0.1 is an early language for small 2D games, prototypes and game physics. It has no 3D renderer, sound, networking or asset pipeline." } },
-        { "@type": "Question", "name": "How do the bots find bugs?", "acceptedAnswer": { "@type": "Answer", "text": "You write rules that must always be true, such as staying on the map. Hundreds of bots play with different habits and carry on from unusual situations. When a rule breaks, Koalistic shortens the run to the fewest inputs that still cause the bug." } },
-        { "@type": "Question", "name": "Does Koalistic catch every bug?", "acceptedAnswer": { "@type": "Answer", "text": "No. In its own planted-bug test it caught 11 of 14. It missed the three where the units were right and no rule was broken: a wrong gravity value, a coin counted twice, and swapped controls." } },
-        { "@type": "Question", "name": "Can an AI coding agent write Koalistic?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. The whole language is described in one text file at https://davidsandyofficial.github.io/koalistic/llms.txt, and every command can print JSON with the exact line and a suggested fix." } },
-        { "@type": "Question", "name": "What does the name Koalistic mean?", "acceptedAnswer": { "@type": "Answer", "text": "Koala plus ballistic: a friendly animal and the physics of things that fly." } }
+        {
+          "@type": "Question",
+          "name": "What is Koalistic?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Koalistic is a free, open-source programming language and engine for 2D and 3D games. You describe a game in one small text file, and it handles the physics, materials, light, sound, touch controls and online play. It also checks your units and sends in bots to find bugs."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Is Koalistic a replacement for Unity or Unreal Engine?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. Koalistic 0.2 suits small and medium games, prototypes, physics experiments and games written with AI agents. It runs in a web browser and is comfortable with a few hundred moving things, not a whole city. It has no visual editor, and models come from other programs as .glb files."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How realistic are the graphics?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Light is measured in real units and materials follow the same rules as in modern engines, with sun, sky, shadows, reflections, grass, water, depth of field and more. A photo mode traces light rays for even better pictures. The live version trades some of that for speed, and lowers its own quality on slow phones."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Where do the sounds come from?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "They are worked out from physics. When oak hits steel, Koalistic uses the stiffness, size and ringing of both to make the knock, so there are no sound files to find. Music is written as notes in the game file, and you can add your own recordings too."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How does online play work?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Say players 4, and each input belongs to a player. Every player's device runs the same game and only the button presses travel, with guesses that are corrected when the real presses arrive. Running koalistic play hosts the rooms, so one computer with the game on it is enough."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can an AI coding agent write Koalistic?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes, that is one of its main jobs. The whole language fits in one text file, llms.txt. A built-in tool server lets agents check, fix, play, photograph, listen to and test a game without a screen, using the Model Context Protocol."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How do the bots find bugs?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "You write rules that must always be true, such as staying on the map. Bots play with different habits and carry on from unusual situations. When a rule breaks, Koalistic shortens the run to the fewest inputs that still cause the bug."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Does Koalistic catch every bug?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. In its own planted-bug test it caught 11 of 14. It missed the three where the units were right and no rule was broken: a wrong gravity value, a coin counted twice, and swapped controls."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "What does exact replay mean?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "The same game, seed and inputs give the same result down to the last bit. A bug found by a bot can be saved as a small file and played back on another computer, and it tells you when the bug is fixed."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "What does the name Koalistic mean?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Koala plus ballistic: a friendly animal and the physics of things that fly."
+          }
+        }
       ]
     }
   ]
@@ -62,43 +155,107 @@
 </head>
 <body>
 <header class="wrap top">
-  <a class="brand" href="./"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="13" cy="22" r="12" fill="#7d8a84"/><circle cx="51" cy="22" r="12" fill="#7d8a84"/><circle cx="13" cy="23" r="6.5" fill="#e3cfd4"/><circle cx="51" cy="23" r="6.5" fill="#e3cfd4"/><circle cx="32" cy="36" r="22" fill="#94a19b"/><rect x="26.5" y="32" width="11" height="16" rx="5.5" fill="#22322b"/><circle cx="22" cy="31" r="3" fill="#22322b"/><circle cx="42" cy="31" r="3" fill="#22322b"/></svg>Koalistic</a>
-  <nav aria-label="Main"><a href="guide.html">Guide</a><a href="#questions">Questions</a><a href="https://github.com/davidsandyofficial/koalistic">GitHub</a></nav>
+  <a class="brand" href="./"><img src="assets/koala.svg" alt="" width="32" height="32">Koalistic</a>
+  <nav aria-label="Main"><a href="#games">Games</a><a href="guide.html">Guide</a><a href="https://github.com/davidsandyofficial/koalistic">GitHub</a></nav>
 </header>
 
 <main>
 <div class="wrap hero">
-  <h1>A game language that playtests your game.</h1>
-  <p>Koalistic checks your physics units before anything runs, then sends in bots to break your rules. Every bug comes back as a replay you can watch.</p>
+  <h1>A game language where everything weighs something.</h1>
+  <p>Write one small text file and get a 3D game with real materials, physics, light, sound and online play. Koalistic is free, and it's made for people and AI agents.</p>
 </div>
 
-<section class="wrap play" aria-label="Playground">
-  <div class="panel">
-    <canvas id="stage" role="img" aria-label="The running game"></canvas>
-    <p id="status" role="status">Loading the example…</p>
-    <div class="bar" id="controls"></div>
-    <div class="bar">
-      <button class="main" id="hunt" type="button" disabled>Send in the bots</button>
-      <button id="restart" type="button">Restart</button>
-    </div>
-    <div id="report" aria-live="polite"></div>
+<div class="wrap">
+  <div class="front" id="front">
+    <img src="assets/pictures/hero.webp" width="1280" height="720" fetchpriority="high" alt="A teal car leans into a turn on red dirt, about to drive under a yellow gate">
+    <div class="live-game" id="front-game"></div>
+    <button class="main" id="begin" type="button">Play it here</button>
   </div>
-  <div class="panel editor">
-    <label for="example">Example
-      <select id="example">
-        <option value="leaky-wall" selected>Leaky Wall (has a bug)</option>
-        <option value="gumtree-climb">Gumtree Climb</option>
-        <option value="car-drop">Car Drop</option>
-        <option value="bounce">Bounce</option>
-      </select>
-    </label>
-    <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="Koalistic code. Changes run as you type."></textarea>
-  </div>
+  <p class="caption">Outback Rally, about 200 lines of Koalistic. The picture is from its photo mode. <a href="play.html?game=outback-rally">Play it full screen</a>.</p>
+</div>
+
+<section class="wrap" id="games">
+  <h2>Games to play and take apart</h2>
+  <ul class="games">
+    <li>
+      <a class="shot" href="play.html?game=outback-rally"><img src="assets/pictures/hero.webp" width="1280" height="720" loading="lazy" alt="Outback Rally: drive a lap around a waterhole"></a>
+      <h3>Outback Rally</h3>
+      <p>Drive a lap around a waterhole. Four sprung wheels, real tyres, red dirt.</p>
+      <p class="go"><a href="play.html?game=outback-rally">Play Outback Rally</a><a href="https://github.com/davidsandyofficial/koalistic/blob/main/examples/outback-rally.koala">Read its code</a></p>
+    </li>
+    <li>
+      <a class="shot" href="play.html?game=ten-pin"><img src="assets/pictures/pins.webp" width="1280" height="720" loading="lazy" alt="Ten Pin: a 6 kg ball, 1"></a>
+      <h3>Ten Pin</h3>
+      <p>A 6 kg ball, 1.5 kg pins and an oiled lane, lit by lamps.</p>
+      <p class="go"><a href="play.html?game=ten-pin">Play Ten Pin</a><a href="https://github.com/davidsandyofficial/koalistic/blob/main/examples/ten-pin.koala">Read its code</a></p>
+    </li>
+    <li>
+      <a class="shot" href="play.html?game=raft-rumble"><img src="assets/pictures/raft.webp" width="1280" height="720" loading="lazy" alt="Raft Rumble: bump your friends into the sea"></a>
+      <h3>Raft Rumble</h3>
+      <p>Bump your friends into the sea. Online, for up to four players.</p>
+      <p class="go"><a href="play.html?game=raft-rumble">Play Raft Rumble</a><a href="https://github.com/davidsandyofficial/koalistic/blob/main/examples/raft-rumble.koala">Read its code</a></p>
+    </li>
+    <li>
+      <a class="shot" href="play.html?game=crate-climb"><img src="assets/pictures/climb.webp" width="1280" height="720" loading="lazy" alt="Crate Climb: a character who walks, jumps and climbs"></a>
+      <h3>Crate Climb</h3>
+      <p>A character who walks, jumps and climbs. The example from the guide.</p>
+      <p class="go"><a href="play.html?game=crate-climb">Play Crate Climb</a><a href="https://github.com/davidsandyofficial/koalistic/blob/main/examples/crate-climb.koala">Read its code</a></p>
+    </li>
+  </ul>
 </section>
-<noscript><p class="wrap">The playground needs JavaScript. The <a href="guide.html">guide</a> works without it.</p></noscript>
 
 <section class="wrap">
-  <h2>What it catches</h2>
+  <h2>Say what it's made of</h2>
+  <p>One word sets how a thing weighs, grips, bounces, shines and sounds. Tap a ball to knock on it. There are no recordings here: the sound is worked out from the stiffness of the material and the size of the ball.</p>
+  <div class="shelf" id="shelf">
+    <img src="assets/pictures/shelf.webp" width="1200" height="750" loading="lazy" alt="Eight balls on two walnut shelves: steel, glass, oak and marble above, rubber, brass, granite and cork below">
+    <div class="balls">
+      <button type="button" value="steel" aria-pressed="false">steel</button>
+      <button type="button" value="glass" aria-pressed="false">glass</button>
+      <button type="button" value="oak" aria-pressed="false">oak</button>
+      <button type="button" value="marble" aria-pressed="false">marble</button>
+      <button type="button" value="rubber" aria-pressed="false">rubber</button>
+      <button type="button" value="brass" aria-pressed="false">brass</button>
+      <button type="button" value="granite" aria-pressed="false">granite</button>
+      <button type="button" value="cork" aria-pressed="false">cork</button>
+    </div>
+  </div>
+  <p class="about" id="about" role="status"><code>material = oak</code><span>There are 40 to choose from, and you can make your own.</span></p>
+</section>
+
+<section class="wrap">
+  <h2>Change the code, watch it change</h2>
+  <p>The first example has a bug in it. Send in the bots, and they come back with the shortest way to cause it.</p>
+  <div class="play">
+    <div class="panel">
+      <div class="stage"><div id="stage"></div><button id="cover" type="button" hidden>Tap to play</button></div>
+      <p id="status" role="status">Loading the example…</p>
+      <div class="bar">
+        <button class="main" id="hunt" type="button" disabled>Send in the bots</button>
+        <button id="restart" type="button">Restart</button>
+      </div>
+      <div id="report" aria-live="polite"></div>
+    </div>
+    <div class="panel editor">
+      <label for="example">Example
+        <select id="example">
+          <option value="leaky-wall" selected>Leaky Wall (has a bug)</option>
+          <option value="crate-climb">Crate Climb (3D)</option>
+          <option value="ten-pin">Ten Pin (3D)</option>
+          <option value="outback-rally">Outback Rally (3D)</option>
+          <option value="gumtree-climb">Gumtree Climb</option>
+          <option value="car-drop">Car Drop</option>
+          <option value="bounce">Bounce</option>
+        </select>
+      </label>
+      <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="Koalistic code. Changes run as you type."></textarea>
+    </div>
+  </div>
+  <noscript><p>The playground needs JavaScript. The <a href="guide.html">guide</a> works without it.</p></noscript>
+</section>
+
+<section class="wrap">
+  <h2>What it catches before your players do</h2>
   <div class="three">
     <div>
       <h3>Units that don't add up</h3>
@@ -132,6 +289,39 @@
   </div>
 </section>
 
+<section class="wrap" id="agents">
+  <h2>Made for AI agents too</h2>
+  <p>An agent writing a game usually works blind. It can't see the screen or hear the sound, and an error message rarely says what to do next. Koalistic has a built-in tool server that fixes all three.</p>
+  <div class="two">
+    <ul>
+      <li><strong>One page to read.</strong> The whole language is in <a href="llms.txt">llms.txt</a>, written from the compiler's own tables.</li>
+      <li><strong>Errors that carry the fix.</strong> Most come with an exact edit, and <code>fix</code> applies the safe ones.</li>
+      <li><strong>Eyes and ears.</strong> <code>look</code> returns a ray-traced photograph, and <code>listen</code> returns the sound with its pitch and length. Neither needs a screen or a graphics card.</li>
+      <li><strong>Hands.</strong> <code>run</code> plays a script of button presses and reports any values you ask for.</li>
+      <li><strong>An honest test.</strong> <code>explore</code> sends in bots, so an agent can check its own work.</li>
+    </ul>
+    <div>
+      <p>Most agent apps take a settings block like this one, using the <a href="https://modelcontextprotocol.io/">Model Context Protocol</a>:</p>
+<pre>{
+  "mcpServers": {
+    "koalistic": {
+      "command": "node",
+      "args": [
+        "/path/to/koalistic/bin/koalistic.js",
+        "mcp"
+      ]
+    }
+  }
+}</pre>
+    </div>
+  </div>
+</section>
+
+<section class="wrap">
+  <h2>Learn from a real video</h2>
+  <p>Not sure how bouncy a ball should be? Film a real one. The <a href="measure.html">measuring page</a> follows it through your video, and <code>koalistic fit</code> finds the value that makes the game move the same way. On a test film where the ball keeps 78% of its speed, it came back with 78%.</p>
+</section>
+
 <section class="wrap">
   <h2>How it did on 14 planted bugs</h2>
   <p>We put the same bugs into the same small game, written in Koalistic and in JavaScript. The middle column is JavaScript with a map check and a number check added by hand.</p>
@@ -160,26 +350,35 @@
   <p>This is a demonstration, not independent evidence: the same project made the language, the game and the bugs. You can <a href="https://github.com/davidsandyofficial/koalistic/tree/main/bench/planted-bugs">read it and run it yourself</a>.</p>
 </section>
 
-<section class="wrap">
+<section class="wrap" id="install">
   <h2>Use it on your computer</h2>
   <p>You need <a href="https://nodejs.org/">Node.js</a> 20 or later. Koalistic has no other dependencies.</p>
 <pre>git clone https://github.com/davidsandyofficial/koalistic.git
 cd koalistic
-node bin/koalistic.js new my-game.koala
-node bin/koalistic.js test my-game.koala
-node bin/koalistic.js explore my-game.koala</pre>
-  <p>The <a href="guide.html">language guide</a> covers everything in about ten minutes. If a coding agent is helping you, point it at <a href="llms.txt">llms.txt</a>.</p>
+npm link
+
+# start a 3D game
+koalistic new game.koala
+# play it here, or on your phone
+koalistic play game.koala
+# send in the bots
+koalistic explore game.koala
+# pack it into one web page
+koalistic build game.koala</pre>
+  <p><code>play</code> shows an address you can open on any phone on the same Wi-Fi, and the game reloads when you save. The <a href="guide.html">guide</a> teaches the language step by step, and the <a href="reference.html">reference</a> lists everything.</p>
 </section>
 
 <section class="wrap" id="questions">
   <h2>Questions</h2>
-  <details open><summary>What is Koalistic?</summary><p>Koalistic is a free, open-source programming language for small games. It checks physical units before the game runs, replays every run exactly, and includes bots that play the game to find bugs.</p></details>
-  <details><summary>Is it a replacement for Unity or Unreal Engine?</summary><p>No. Koalistic 0.1 is an early language for small 2D games, prototypes and game physics. It has no 3D renderer, sound, networking or asset pipeline.</p></details>
-  <details><summary>How do the bots find bugs?</summary><p>You write rules that must always be true, such as staying on the map. Hundreds of bots play with different habits and carry on from unusual situations. When a rule breaks, Koalistic shortens the run to the fewest inputs that still cause the bug.</p></details>
+  <details open><summary>What is Koalistic?</summary><p>Koalistic is a free, open-source programming language and engine for 2D and 3D games. You describe a game in one small text file, and it handles the physics, materials, light, sound, touch controls and online play. It also checks your units and sends in bots to find bugs.</p></details>
+  <details><summary>Is it a replacement for Unity or Unreal Engine?</summary><p>No. Koalistic 0.2 suits small and medium games, prototypes, physics experiments and games written with AI agents. It runs in a web browser and is comfortable with a few hundred moving things, not a whole city. It has no visual editor, and models come from other programs as .glb files.</p></details>
+  <details><summary>How realistic are the graphics?</summary><p>Light is measured in real units and materials follow the same rules as in modern engines, with sun, sky, shadows, reflections, grass, water, depth of field and more. A photo mode traces light rays for even better pictures. The live version trades some of that for speed, and lowers its own quality on slow phones.</p></details>
+  <details><summary>Where do the sounds come from?</summary><p>They are worked out from physics. When oak hits steel, Koalistic uses the stiffness, size and ringing of both to make the knock, so there are no sound files to find. Music is written as notes in the game file, and you can add your own recordings too.</p></details>
+  <details><summary>How does online play work?</summary><p>Say <code>players 4</code>, and each input belongs to a player. Every player's device runs the same game and only the button presses travel, with guesses that are corrected when the real presses arrive. Running <code>koalistic play</code> hosts the rooms, so one computer with the game on it is enough.</p></details>
+  <details><summary>Can an AI agent write it?</summary><p>Yes, that is one of its main jobs. The whole language fits in one text file, <a href="llms.txt">llms.txt</a>. A built-in tool server lets agents check, fix, play, photograph, listen to and test a game without a screen, using the Model Context Protocol.</p></details>
+  <details><summary>How do the bots find bugs?</summary><p>You write rules that must always be true, such as staying on the map. Bots play with different habits and carry on from unusual situations. When a rule breaks, Koalistic shortens the run to the fewest inputs that still cause the bug.</p></details>
   <details><summary>Does it catch every bug?</summary><p>No. In its own planted-bug test it caught 11 of 14. It missed the three where the units were right and no rule was broken: a wrong gravity value, a coin counted twice, and swapped controls.</p></details>
-  <details><summary>Why do units matter in game physics?</summary><p>Most physics slips are unit slips: forgetting to multiply by the time step, or adding a speed to a position. The code still runs, so the game just feels wrong. Koalistic refuses to run it and suggests the fix.</p></details>
   <details><summary>What does exact replay mean?</summary><p>The same game, seed and inputs give the same result down to the last bit. A bug found by a bot can be saved as a small file and played back on another computer, and it tells you when the bug is fixed.</p></details>
-  <details><summary>Can an AI coding agent write Koalistic?</summary><p>Yes. The whole language is described in one text file, <a href="llms.txt">llms.txt</a>, and every command can print JSON with the exact line and a suggested fix.</p></details>
   <details><summary>What does the name mean?</summary><p>Koala plus ballistic: a friendly animal and the physics of things that fly.</p></details>
 </section>
 

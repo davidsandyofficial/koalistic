@@ -1,0 +1,90 @@
+game "Crate Climb" ship
+rate 60 Hz
+input { jump, move: stick, look: turn }
+
+const RUN = 5 m/s
+const HOP = 6 m/s
+
+enum Phase { Playing, Won }
+
+fn hills(x: m, z: m) -> m { return 1.2 m * noise(x / 12 m, z / 12 m) }
+
+world { wind = vec3(2 m/s, 0 m/s, 1 m/s) }
+
+state {
+  phase = Phase.Playing
+  heading = 0
+  best = 0 m
+}
+keep { best }
+
+body Land { shape = terrain(hills, 80 m, 1 m); material = grass; fixed = true }
+
+body Hero {
+  shape = capsule(0.35 m, 1.7 m)
+  material = leather
+  color = "#94a19b"
+  position = vec3(0 m, hills(0 m, 6 m) + 0.9 m, 6 m)
+  upright = true
+}
+
+body Step[6] {
+  shape = box(2 m, 0.5 m, 2 m)
+  material = if mod(index, 2) == 0 then oak else granite
+  position = vec3(0 m, 1 m + index * 0.9 m, 1 m - index * 2.4 m)
+  fixed = true
+}
+
+body Crate[8] {
+  shape = box(0.6 m, 0.6 m, 0.6 m)
+  material = pine
+  position = vec3((index - 3.5) * 0.9 m, 3 m, 3 m)
+}
+
+tick {
+  heading -= look.x
+  let want = yaw(heading) * vec3(move.x, 0, -move.y) * RUN
+  walk(Hero, want)
+  Hero.facing = yaw(heading)
+  if jump.pressed and grounded(Hero) {
+    kick(Hero, vec3(0, 1, 0) * HOP * Hero.mass)
+    play(Boing)
+  }
+  best = max(best, Hero.position.y)
+  if touching(Hero, Step[5]) and phase == Phase.Playing {
+    phase = Phase.Won
+    play(Fanfare)
+  }
+  if Hero.position.y < -20 m { Hero.position = vec3(0 m, 3 m, 6 m) }
+}
+
+view {
+  chase(Hero, 6 m, 2.6 m)
+  sun(35 deg, 220 deg)
+  clouds(0.4)
+  // Two ears and a nose. They have no physics, so they just come along.
+  let head = Hero.position + vec3(0, 0.6 m, 0)
+  for side in 0..2 {
+    place(sphere(0.17 m), cloth, head + Hero.facing * vec3((side * 2 - 1) * 0.33 m, 0.18 m, 0), Hero.facing, "#7d8a84")
+  }
+  place(sphere(0.08 m), rubber, head + Hero.facing * vec3(0, -0.02 m, -0.34 m))
+}
+
+hud {
+  stat("Highest", best)
+  if phase == Phase.Won { message("You made it!") } else { hint("Climb to the top step") }
+}
+
+sound Boing { tone("triangle", 220 Hz, 520 Hz, 0.18 s, 0.4) }
+sound Fanfare { strike(brass, 0.25 m); pause(0.15 s); strike(brass, 0.18 m) }
+
+always "never lost for good" { Hero.position.y > -30 m }
+goal "get onto the first step" { grounded(Hero) and Hero.position.y > 1.6 m }
+
+playtest "you can walk and jump" {
+  run 0.5 s
+  hold move = vec2(0, 1) for 0.5 s
+  expect Hero.position.z < 4.5 m
+  hold jump for 0.1 s
+  expect Hero.velocity.y > 3 m/s
+}

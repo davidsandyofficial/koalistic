@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Measure motion in a real video | Koalistic</title>
+<meta name="description" content="Track a moving object in your own video, in your browser. Get its position over time as a CSV file, and find how bouncy a real ball is. Free, and nothing is uploaded.">
+<link rel="canonical" href="https://davidsandyofficial.github.io/koalistic/measure.html">
+<meta name="author" content="David Sandy">
+<meta name="theme-color" content="#1f6b4a">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Koalistic">
+<meta property="og:title" content="Measure motion in a real video">
+<meta property="og:description" content="Track a moving object in your own video and get numbers a game can learn from. Nothing is uploaded.">
+<meta property="og:url" content="https://davidsandyofficial.github.io/koalistic/measure.html">
+<meta property="og:image" content="https://davidsandyofficial.github.io/koalistic/assets/social.png">
+<link rel="icon" href="assets/koala.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  "name": "Koalistic video measuring tool",
+  "url": "https://davidsandyofficial.github.io/koalistic/measure.html",
+  "description": "Tracks a moving object in a video in the browser and gives its position over time as a CSV file. It can also estimate how bouncy a dropped ball is.",
+  "applicationCategory": "EducationalApplication",
+  "operatingSystem": "Any modern web browser",
+  "isAccessibleForFree": true,
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+  "author": { "@type": "Person", "@id": "https://davidsandyofficial.com/#david-sandy", "name": "David Sandy", "url": "https://davidsandyofficial.com/" }
+}
+</script>
+</head>
+<body>
+<header class="wrap top">
+  <a class="brand" href="./"><img src="assets/koala.svg" alt="" width="32" height="32">Koalistic</a>
+  <nav aria-label="Main"><a href="./#games">Games</a><a href="guide.html">Guide</a><a href="https://github.com/davidsandyofficial/koalistic">GitHub</a></nav>
+</header>
+<main class="wrap guide">
+<h1>Measure a real video</h1>
+<p>Film something moving, tap it, and get numbers a game can learn from. The video stays on your device.</p>
+
+<div class="measure" id="tool">
+  <label class="pick" id="pick">Choose a video<input id="file" type="file" accept="video/*"></label>
+  <div id="work" hidden>
+    <canvas id="view" aria-label="The video. Tap the thing you want to follow."></canvas>
+    <label class="slide">Start at <input id="start" type="range" min="0" max="1" step="0.001" value="0"><output id="when">0.00 s</output></label>
+    <ol class="steps">
+      <li><button type="button" id="aim" aria-pressed="true">Tap the thing</button><label class="slide">Size <input id="size" type="range" min="4" max="90" step="0.5" value="18"></label></li>
+      <li><button type="button" id="ruler" aria-pressed="false">Draw a known length</button><label>It is <input id="metres" type="number" inputmode="decimal" min="0.01" step="any" value="1"> m long</label></li>
+      <li><button type="button" id="floor" aria-pressed="false">Tap the ground</button><label>Slow motion <select id="slow"><option value="1">No</option><option value="2">2 times</option><option value="4">4 times</option><option value="8">8 times</option><option value="10">10 times</option></select></label></li>
+    </ol>
+    <button type="button" class="main" id="go" disabled>Track it</button>
+  </div>
+  <p id="say" role="status">Hold the camera still, and film from the side.</p>
+  <div id="result" hidden>
+    <div class="bar"><button type="button" class="main" id="save">Save the CSV file</button><button type="button" id="bounce">It was a dropped ball</button></div>
+    <div id="answer" aria-live="polite"></div>
+  </div>
+</div>
+<noscript><p>This tool needs JavaScript.</p></noscript>
+
+<h2>How to film it</h2>
+<ul>
+  <li>Put the camera on something steady, level with the action and a few metres back.</li>
+  <li>Have something in the picture whose length you know, at the same distance as the moving thing. A door is about 2 m tall.</li>
+  <li>Bright light and slow motion both help, because fast things blur.</li>
+  <li>Pick something with a colour that stands out from the background.</li>
+</ul>
+
+<h2>Use the numbers in a game</h2>
+<p>Save the file next to your game, say which value it should match, and let Koalistic search. This is the whole program:</p>
+<pre data-check>game "Real Ball" ship
+rate 60 Hz
+
+tune BOUNCE = 0.6 in 0.3..0.95
+
+material RealBall { like = tennis; bounce = BOUNCE }
+
+body Floor { shape = ground(); material = RealBall; fixed = true }
+body Ball {
+  shape = sphere(3.35 cm)
+  material = RealBall
+  position = vec3(0, 1.5 m, 0)
+}
+
+match "real-ball.csv" { y = Ball.position.y }
+
+always "the ball stays above the floor" { Ball.position.y &gt; 0 m }</pre>
+<pre>koalistic fit real-ball.koala --write</pre>
+<p>It tries a few hundred versions of the ball and keeps the one that moves most like yours. The same works for friction, springs, tyres and anything else you mark with <code>tune</code>.</p>
+
+<h2>How exact is it?</h2>
+<p>In our test videos the tracker stays within a pixel of the true position. Your camera adds more than that: lenses bend straight lines, and things closer to the camera look bigger. Expect a few percent either way, which is plenty for a game. For lab work, use a proper motion-tracking package.</p>
+</main>
+<footer class="wrap">Koalistic is free under the <a href="https://github.com/davidsandyofficial/koalistic/blob/main/LICENSE">MIT license</a>. Made by <a href="https://davidsandyofficial.com/">David Sandy</a>.</footer>
+<script type="module" src="assets/measure.js"></script>
+</body>
+</html>

@@ -1,12 +1,94 @@
 # Koalistic
 
-**Koalistic is a small, open-source game programming language that playtests your game.** It checks physical units before anything runs, replays every run exactly, and sends in bots to break your rules. Each bug comes back as the shortest replay the bots could find.
+**Koalistic is a free, open-source game programming language with real 3D physics.** One small text file gives you a game with real materials, light, sound and online play. It checks your physical units, replays every run exactly, and sends in bots to find the bugs. It's made for people and AI agents.
 
-[**Try it in your browser**](https://davidsandyofficial.github.io/koalistic/) · [Language guide](https://davidsandyofficial.github.io/koalistic/guide.html) · [For coding agents](llms.txt)
+[**Play the games**](https://davidsandyofficial.github.io/koalistic/#games) · [Guide](https://davidsandyofficial.github.io/koalistic/guide.html) · [Reference](https://davidsandyofficial.github.io/koalistic/reference.html) · [For AI agents](AGENTS.md)
 
 [![Tests](https://github.com/davidsandyofficial/koalistic/actions/workflows/test.yml/badge.svg)](https://github.com/davidsandyofficial/koalistic/actions/workflows/test.yml)
 
-![Koalistic, a game language that playtests your game. A ball breaks through a wall under the rule it broke](assets/social.png)
+![A teal car leans into a turn on red dirt, about to drive under a yellow gate](assets/pictures/hero.webp)
+
+That's [Outback Rally](https://davidsandyofficial.github.io/koalistic/play.html?game=outback-rally), about 200 lines of Koalistic, in the built-in photo mode. Here is a smaller game, and it's complete:
+
+```
+game "First Steps" ship
+rate 60 Hz
+input { jump, move: stick }
+
+body Floor { shape = ground(); material = grass; fixed = true }
+body Ball { shape = sphere(0.5 m); material = rubber; position = vec3(0, 2 m, 0) }
+body Crate[10] {
+  shape = box(0.8 m, 0.8 m, 0.8 m)
+  material = pine
+  position = vec3((mod(index, 5) - 2) * 1 m, 0.4 m + floor(index / 5) * 0.8 m, -6 m)
+}
+
+tick {
+  push(Ball, vec3(move.x, 0, -move.y) * Ball.mass * 12 m/s^2)
+  if jump.pressed and grounded(Ball) { kick(Ball, vec3(0, 5, 0) * Ball.mass * 1 m/s) }
+}
+
+view { chase(Ball, 7 m, 3 m) }
+always "the ball stays in the world" { Ball.position.y > 0 m }
+```
+
+## What you get
+
+- **Real materials.** `material = oak` sets the weight, grip, bounce, sound and looks. There are 40, and you can make your own.
+- **Real physics.** Stacks, ropes, hinges, cars with real tyres, wind, water, cloth. It's tested against textbook formulas.
+- **Real light.** Sun, sky, shadows, reflections and lamps in lumens, live in a browser. A photo mode traces light rays for even better pictures.
+- **Sound from physics.** Knocks, rolls and engines are worked out, not recorded. Music is written as notes.
+- **Online play.** Say `players 4`. There is no network code to write.
+- **Controls for every device.** Keys, mouse, touch and gamepads work without setup.
+- **Mistakes caught early.** Add a speed to a position and it won't compile. You get the line, the reason and the fix.
+- **Bots that hunt for bugs.** Each bug comes back as a short replay that plays the same on any computer.
+- **Learning from video.** [Measure a real ball](https://davidsandyofficial.github.io/koalistic/measure.html), and `koalistic fit` makes yours bounce the same way.
+
+## Install
+
+You need [Node.js](https://nodejs.org/) 20 or later. There are no other dependencies.
+
+```bash
+git clone https://github.com/davidsandyofficial/koalistic.git
+cd koalistic
+npm link                          # adds the koalistic command
+
+koalistic new my-game.koala       # start a 3D game
+koalistic play my-game.koala      # play it here, or on a phone on the same Wi-Fi
+koalistic test my-game.koala      # run the playtests
+koalistic explore my-game.koala   # send in the bots
+koalistic build my-game.koala     # pack it into one web page
+```
+
+`koalistic help` lists the rest.
+
+## For AI agents
+
+Agents usually write games blind. Koalistic gives them eyes, ears and hands:
+
+| Tool | What it does |
+|---|---|
+| `guide` | The whole language on one page |
+| `check`, `fix` | Mistakes with exact edits, and a way to apply them |
+| `run` | Plays a script of button presses and reports any values |
+| `look` | Returns a photograph of the game at any moment, without a screen |
+| `listen` | Returns a sound, with its length, pitch and loudness in words |
+| `test`, `explore` | Playtests, and bots that try to break the game |
+| `build` | One web page, ready to share |
+
+Connect them with the [Model Context Protocol](https://modelcontextprotocol.io/):
+
+```json
+{
+  "mcpServers": {
+    "koalistic": { "command": "node", "args": ["/path/to/koalistic/bin/koalistic.js", "mcp"] }
+  }
+}
+```
+
+The server only reads and writes inside the folder it's started in. Without it, agents can read [llms.txt](llms.txt) and use the commands with `--json`. There's also a ready-made [skill](skills/koalistic/SKILL.md), and [AGENTS.md](AGENTS.md) has the details.
+
+## Hunting for bugs
 
 ```koala
 game "Leaky Wall" ship
@@ -33,39 +115,6 @@ $ koalistic explore examples/leaky-wall.koala
 BUG   the rule "stays behind the wall" was broken
       Shortest replay: 0.42 s
       hold right + boost 25 ticks
-```
-
-## What it does
-
-- **Checks units.** Forget to multiply by `dt`, or add a speed to a position, and it won't compile. You get the line, the reason and the fix.
-- **Hunts for bugs.** You write rules such as `always "on the map" { x > 0 m }`. Hundreds of bots try to break them.
-- **Shows when a goal looks impossible.** Name a goal and see how many bots reached it.
-- **Replays exactly.** The same game, seed and inputs give the same state, bit for bit. Saved replays tell you when a bug is fixed.
-- **Always finishes a tick.** There are no endless loops and no recursion.
-- **Lets you sketch first.** `sketch` turns unit mistakes into warnings. `ship` makes them errors.
-
-## Install
-
-You need [Node.js](https://nodejs.org/) 20 or later. There are no other dependencies.
-
-```bash
-git clone https://github.com/davidsandyofficial/koalistic.git
-cd koalistic
-npm link                          # adds the koalistic command
-
-koalistic new my-game.koala       # make a starter game
-koalistic check my-game.koala     # find mistakes without running it
-koalistic test my-game.koala      # run the playtests
-koalistic explore my-game.koala   # send in the bots
-```
-
-You can also use it from JavaScript:
-
-```js
-import { compile, explore } from 'koalistic';
-
-const { ok, diagnostics, program } = compile(source);
-if (ok) console.log(explore(program).bugs);
 ```
 
 ## How it did on 14 planted bugs
@@ -96,18 +145,22 @@ This is a demonstration, not independent evidence. The same project made the lan
 
 ## What it can't do yet
 
-Koalistic 0.1 is early. It suits small 2D games, prototypes and working out game physics. It is not a replacement for Unity or Unreal Engine.
+Koalistic suits small and medium games, prototypes, physics experiments and games made with AI agents. It is not a replacement for Unity or Unreal Engine.
 
-- No 3D renderer, sound, networking or asset pipeline
-- Entities have a fixed count, and there are no text values in state
+- It's comfortable with a few hundred moving things, not a city. It uses one processor core and a browser's graphics
+- There is no visual editor
+- Solid things don't break or bend, and cloth doesn't push on them
+- The sun and one spotlight cast live shadows. Photo mode does every lamp
+- Compressed `.glb` files can't be read, and pictures inside models don't show in photo mode on the command line
+- Online rooms need one computer running `koalistic play`
+- It has been tested in Chrome with software graphics. Speed on real phones varies, and it lowers its own quality to keep up
 - Bots can miss bugs, so a clean report is a good sign and not a guarantee
-- Exact replay is tested on Linux, macOS and Windows with Node.js 20, 22 and 24. Browsers should match, but aren't tested automatically yet
 
 ## Questions
 
 **What does the name mean?** Koala plus ballistic: a friendly animal and the physics of things that fly.
 
-**Can an AI coding agent write it?** Yes. [llms.txt](llms.txt) describes the whole language in one file, and every command has a `--json` option.
+**Is it fast?** A test with 200 falling bodies takes about 4 ms a tick on an ordinary server processor, out of the 16 ms there are at 60 frames a second. Things that come to rest cost almost nothing.
 
 **How do bots climb a level that random button mashing can't?** The first bots play at random. The rest carry on from situations that were rarely seen, an idea borrowed from [Go-Explore](https://arxiv.org/abs/1901.10995).
 

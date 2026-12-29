@@ -10,7 +10,7 @@ Thanks for helping. The most useful things right now are games that break Koalis
 
 1. Fork and clone the repository. There is nothing to install besides Node.js 20 or later.
 2. Write a test that fails, in `test/`.
-3. Make it pass, then run `npm test`.
+3. Make it pass, then run `npm test`. If you changed a function, a material or the guide, run `npm run docs` too.
 4. Open a pull request that says what changed and why.
 
 Where things live:
@@ -18,10 +18,20 @@ Where things live:
 | File | Job |
 |---|---|
 | `src/lexer.js`, `src/parser.js` | Turn text into a syntax tree |
-| `src/checker.js`, `src/units.js` | Check names, units and what each block may do |
-| `src/codegen.js`, `src/maths.js` | Write JavaScript that gives the same bits everywhere |
-| `src/runtime.js` | Run a game one tick at a time, and run playtests |
-| `src/explore.js` | Bots, shrinking and replay files |
-| `src/canvas.js`, `assets/` | Drawing, and the website |
+| `src/checker.js`, `src/units.js`, `src/reference.js` | Check names, units and what each block may do. `reference.js` is the one list of functions |
+| `src/codegen.js`, `src/link.js`, `src/maths.js` | Write JavaScript that gives the same bits everywhere |
+| `src/runtime.js`, `src/world.js` | Run a game one tick at a time, and run playtests |
+| `src/shapes.js`, `src/collide.js`, `src/physics.js` | Solid things: what touches, and what happens next |
+| `src/materials.js`, `src/water.js`, `src/cloth.js`, `src/paths.js` | Materials, waves, cloth, and ways round obstacles |
+| `src/scene.js` | Turn a game into plain data for everything that shows it |
+| `src/render.js`, `src/shaders.js`, `src/mesh.js`, `src/sky.js`, `src/textures.js` | The live 3D picture |
+| `src/trace.js`, `src/photo.js`, `src/png.js` | Photo mode |
+| `src/synth.js`, `src/audio.js` | Sounds and music |
+| `src/player.js` | Controls, menus and the frame loop in a browser |
+| `src/net.js`, `src/room.js`, `src/relay.js` | Online play |
+| `src/serve.js`, `src/build.js`, `src/glb.js` | Live preview, one-page builds and models |
+| `src/explore.js`, `src/fit.js`, `src/track.js` | Bots and replays, and learning from measurements |
+| `src/agent.js`, `src/mcp.js`, `src/guide.js` | Tools and docs for AI agents |
+| `assets/`, `*.html` | The website |
 
 If you change how games run, the "recorded answer" test will fail on purpose. Only update it if old replays are meant to stop working, and say so in the changelog.

@@ -1,11 +1,15 @@
 {
   "name": "koalistic",
-  "version": "0.1.0",
-  "description": "Koalistic is a small game programming language with real physical units, exact replay, and bots that playtest your game and hand you the shortest replay of every bug they find.",
+  "version": "0.2.0",
+  "description": "Koalistic is a small programming language and engine for 2D and 3D games, with real materials, physics, light, sound and online play. It checks physical units, replays every run exactly, and sends bots to find bugs. Made for people and AI agents.",
   "type": "module",
   "main": "./src/index.js",
   "exports": {
-    ".": "./src/index.js"
+    ".": "./src/index.js",
+    "./player": "./src/player.js",
+    "./agent": "./src/agent.js",
+    "./build": "./src/build.js",
+    "./serve": "./src/serve.js"
   },
   "bin": {
     "koalistic": "bin/koalistic.js"
@@ -14,26 +18,39 @@
     "src",
     "bin",
     "examples",
+    "skills",
+    "AGENTS.md",
+    "llms.txt",
     "README.md",
     "LICENSE"
   ],
   "scripts": {
     "test": "node --test",
-    "bench": "node bench/planted-bugs/run.js"
+    "bench": "node bench/planted-bugs/run.js",
+    "docs": "node scripts/write-docs.js"
   },
   "engines": {
     "node": ">=20"
   },
   "keywords": [
     "programming-language",
+    "game-engine",
     "game-development",
     "gamedev",
-    "game-physics",
+    "3d",
+    "physics-engine",
+    "webgl2",
+    "path-tracing",
+    "multiplayer",
+    "rollback-netcode",
+    "procedural-audio",
+    "ai-agents",
+    "mcp",
+    "model-context-protocol",
     "units-of-measure",
     "deterministic-simulation",
     "replay",
     "playtesting",
-    "automated-testing",
     "compiler",
     "koalistic"
   ],

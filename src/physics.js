@@ -504,6 +504,7 @@ export function createPhysics(defs, links = [], models = new Map()) {
 
     for (let s = 0; s < substeps; s++) {
       forces(state, env, h);
+      for (const c of live) if (c.bounce > 0) approachOf(c);
       warmJoints();
       for (const c of live) warm(c);
       solveJoints(h, jointSoft, true);
@@ -511,8 +512,9 @@ export function createPhysics(defs, links = [], models = new Map()) {
       move(h);
       solveJoints(h, jointSoft, false);
       for (const c of live) solve(c, h, c.stiff ? hard : contactSoft, false);
+      // Bounce at the moment of the hit, not at the end of the tick, so that timing is right too.
+      for (const c of live) if (c.bounce > 0) bounce(c);
     }
-    for (const c of live) if (c.bounce > 0) bounce(c);
 
     const down = new Uint8Array(N);
     const pull = sqrt(sq(env.gravity[0]) + sq(env.gravity[1]) + sq(env.gravity[2])) || 1;
@@ -718,9 +720,18 @@ export function createPhysics(defs, links = [], models = new Map()) {
     }
   }
 
+  /** Notes how fast points come together, until they meet. */
+  function approachOf(c) {
+    for (const p of c.points) {
+      if (p.most > 0) continue;
+      const v = between(c, p);
+      p.closing = v[0] * p.nx + v[1] * p.ny + v[2] * p.nz;
+    }
+  }
   function bounce(c) {
     for (const p of c.points) {
-      if (p.closing > -BOUNCE_FROM || p.most === 0) continue;
+      if (p.done || p.closing > -BOUNCE_FROM || p.most === 0) continue;
+      p.done = true;
       const v = between(c, p);
       const vn = v[0] * p.nx + v[1] * p.ny + v[2] * p.nz;
       const want = max(0, p.push - p.mass * (vn + c.bounce * p.closing));

@@ -25,7 +25,7 @@ const STYLE = `
 .k-bar i { display: block; height: 10px; border-radius: 6px; background: rgb(0 0 0 / .45); overflow: hidden; }
 .k-bar i::after { content: ""; display: block; height: 100%; width: calc(var(--share) * 100%); background: var(--paint, #ffd166); border-radius: 6px; }
 .k-message { position: absolute; left: 5%; right: 5%; top: 24%; text-align: center; font-size: clamp(28px, 8vmin, 60px); font-weight: 850; line-height: 1.08; text-wrap: balance; }
-.k-hint { position: absolute; left: 8%; right: 8%; bottom: 23%; text-align: center; font-size: 17px; text-wrap: balance; }
+.k-hint { position: absolute; left: 8%; right: 8%; bottom: max(23%, 176px); text-align: center; font-size: 17px; text-wrap: balance; }
 .koala.k-desk .k-hint { bottom: 6%; }
 .k-cross { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 2px rgb(0 0 0 / .4); }
 .k-tag { position: absolute; left: 0; top: 0; font-size: 14px; white-space: nowrap; will-change: transform; }
@@ -33,17 +33,19 @@ const STYLE = `
 .koala button { font: inherit; color: inherit; border: 0; cursor: pointer; touch-action: none; }
 .k-round { width: 46px; height: 46px; border-radius: 50%; background: rgb(12 22 18 / .5); display: grid; place-items: center; padding: 0; }
 .k-round svg { width: 22px; height: 22px; }
-.k-pad { position: absolute; width: 132px; height: 132px; left: max(22px, env(safe-area-inset-left)); bottom: max(26px, env(safe-area-inset-bottom)); border-radius: 50%; background: rgb(255 255 255 / .13); border: 2px solid rgb(255 255 255 / .34); pointer-events: none; }
+.k-pad { position: absolute; width: 132px; height: 132px; left: max(22px, env(safe-area-inset-left)); bottom: max(26px, env(safe-area-inset-bottom)); border-radius: 50%; background: rgb(12 22 18 / .28); border: 2px solid rgb(255 255 255 / .5); pointer-events: none; }
 .k-pad i { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px; border-radius: 50%; background: rgb(255 255 255 / .55); }
 .k-keys { position: absolute; right: max(18px, env(safe-area-inset-right)); bottom: max(24px, env(safe-area-inset-bottom)); display: flex; flex-wrap: wrap-reverse; flex-direction: row-reverse; gap: 14px; max-width: 220px; }
-.k-key { min-width: 72px; height: 72px; padding: 0 12px !important; border-radius: 36px; background: rgb(255 255 255 / .18); box-shadow: inset 0 0 0 2px rgb(255 255 255 / .36); font-size: 14px !important; text-shadow: 0 1px 2px rgb(0 0 0 / .6); }
-.k-key.down { background: rgb(255 255 255 / .5); color: #0d1512 !important; text-shadow: none; }
+.k-key { min-width: 72px; height: 72px; padding: 0 12px !important; border-radius: 36px; background: rgb(12 22 18 / .46); box-shadow: inset 0 0 0 2px rgb(255 255 255 / .55); font-size: 14px !important; text-shadow: 0 1px 2px rgb(0 0 0 / .6); }
+.k-key.down { background: rgb(255 255 255 / .85); color: #0d1512 !important; text-shadow: none; }
 .k-sheet { position: absolute; inset: 0; display: grid; place-items: center; background: rgb(8 14 12 / .6); padding: 20px; overflow: auto; }
 .k-card { width: min(380px, 100%); background: #14211b; border-radius: 18px; padding: 22px; display: grid; gap: 12px; box-shadow: 0 18px 60px rgb(0 0 0 / .45); }
 .k-card h2 { margin: 0; font-size: 27px; font-weight: 850; line-height: 1.12; text-wrap: balance; }
 .k-card p { margin: 0; font-weight: 500; opacity: .86; }
 .k-card button, .k-card select, .k-card input { min-height: 48px; border-radius: 12px; padding: 0 16px; background: #22352c; color: #fff; font: inherit; border: 0; width: 100%; touch-action: manipulation; user-select: text; -webkit-user-select: text; }
 .k-card .k-go { background: #ffd166; color: #14211b; font-weight: 800; }
+.k-links { display: flex; flex-wrap: wrap; gap: 6px 20px; }
+.k-links a { color: #ffd166; padding: 8px 0; }
 .k-card label { display: grid; gap: 5px; font-size: 14px; }
 .k-card label > * { font-size: 16px; }
 .k-code { font-size: 34px; letter-spacing: .16em; text-align: center; font-weight: 850; user-select: text; -webkit-user-select: text; }
@@ -107,10 +109,10 @@ const keyName = (code = '') => ({ Space: 'space', ShiftLeft: 'shift', ArrowLeft:
  * Puts a game on the page.
  * @param {HTMLElement} home an element with a size
  * @param {object} program a compiled game
- * @param {{ models?: Map, loadFile?: Function, connect?: Function, seed?: number, quality?: string, quiet?: boolean }} [options]
- *   `connect` opens a room for online play, see room.js
+ * @param {{ models?: Map, loadFile?: Function, connect?: Function, seed?: number, quality?: string, quiet?: boolean, links?: { text: string, href: string }[] }} [options]
+ *   `connect` opens a room for online play, see room.js; `links` go in the pause menu
  */
-export function playGame(home, program, { models, loadFile, connect, seed, quality, quiet = false } = {}) {
+export function playGame(home, program, { models, loadFile, connect, seed, quality, quiet = false, links = [] } = {}) {
   const solid = program.bodyGroups.length > 0 || program.view !== null;
   const touch = matchMedia('(pointer: coarse)').matches;
   const store = `koalistic/${program.name}`;
@@ -583,6 +585,7 @@ export function playGame(home, program, { models, loadFile, connect, seed, quali
     if (stickNames.length) help.unshift('move: WASD or arrows');
     if (turnName) help.push('look: mouse');
     if (!touch && help.length) list.push(el('p', { textContent: help.join('   ') }));
+    if (links.length) list.push(el('p', { className: 'k-links' }, ...links.map((l) => el('a', { href: l.href, textContent: l.text }))));
     open(...list);
   }
   function savePicture() {

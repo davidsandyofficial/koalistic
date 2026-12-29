@@ -1,6 +1,6 @@
 # Koalistic
 
-> Koalistic is a small, open-source game programming language with physical units, exact replay, and bots that playtest a game and return the shortest replay of each bug. Version 0.1.0, MIT license, by David Sandy. It targets small 2D games, prototypes and game physics. It has no 3D renderer, sound, networking or asset pipeline.
+> Koalistic is a free, open-source game programming language and engine, made to be written by people and by AI agents. One small text file gives you a 3D game with real physics, real materials, natural light, sound made from physics, and online play. It checks physical units, replays every run exactly, and sends bots to find bugs. Version 0.2.0, MIT license, by David Sandy.
 
 - Website and playground: https://davidsandyofficial.github.io/koalistic/
 - Guide: https://davidsandyofficial.github.io/koalistic/guide.html
@@ -9,102 +9,408 @@
 
 This file describes the whole language, so a coding agent can write it without other sources.
 
-## Workflow
+## Set up
 
-Files end in `.koala`. From a clone of the repository, with Node.js 20 or later:
+It needs Node.js 20 or later and nothing else: no packages, no graphics card, no screen.
 
-- `node bin/koalistic.js check game.koala --json` lists mistakes with line, column, code and a suggested fix
-- `node bin/koalistic.js test game.koala --json` also runs the playtests
-- `node bin/koalistic.js explore game.koala --json` sends in bots to break the rules
-- `node bin/koalistic.js replay game.koala bug.replay.json --json` plays a saved bug again
+```
+git clone https://github.com/davidsandyofficial/koalistic.git
+node koalistic/bin/koalistic.js help
+```
 
-Exit codes: 0 all good, 1 a problem in the game, 2 a problem with the command.
+As a tool server for agents (Model Context Protocol, over stdio), use the command `node` with the arguments `["/path/to/koalistic/bin/koalistic.js", "mcp"]`. It offers the tools guide, check, fix, run, look, listen, test, explore and build. Every command also takes `--json`.
+
+## How to work
+
+1. Write the game in one `.koala` file. Start from the example and change it.
+2. `check` it. Every mistake comes with a line, a reason and usually an edit; `fix` applies the safe edits.
+3. `run` it with scripted inputs and watch values, to see that it does what you meant.
+4. `look` at it. You get a photograph, even without a screen. Look early: a camera that points the wrong way is the most common mistake.
+5. Add `always` rules, `goal`s and `playtest`s, then `test` and `explore`. Bots find what you didn't think of.
+6. `play` serves it to a phone or computer, and `build` packs it into one HTML file.
+
+Good to know:
+
+- Weight comes from the material and the size. A 1 m steel cube weighs 7.85 tonnes, so scale forces with `mass`: `push(b, dir * b.mass * 20 m/s^2)`.
+- For characters use a capsule with `upright = true`, and move them with `walk` and `kick`. For cars use a box and four `wheel` joints with about 60000 N/m and 5000 N*s/m.
+- Bodies start where you put them, so place them just above the ground, not inside it.
+- To spawn things, declare a group with `active = false`, then set `position`, `velocity` and `active = true` when you need one.
+- A few hundred moving bodies is comfortable. Fixed ones and sleeping ones cost almost nothing.
 
 ## A complete game
 
 ```koala
-game "Crate Hop" ship
-
+game "Crate Climb" ship
 rate 60 Hz
-input { left, right, jump }
+input { jump, move: stick, look: turn }
 
-const GRAVITY = 24 m/s^2
-const RUN = 6 m/s
+const RUN = 5 m/s
+const HOP = 6 m/s
+
+enum Phase { Playing, Won }
+
+fn hills(x: m, z: m) -> m { return 1.2 m * noise(x / 12 m, z / 12 m) }
+
+world { wind = vec3(2 m/s, 0 m/s, 1 m/s) }
 
 state {
-  pos = vec2(0 m, 0 m)
-  vy = 0 m/s
-  grounded = true
-  coins: num = 0
+  phase = Phase.Playing
+  heading = 0
+  best = 0 m
+}
+keep { best }
+
+body Land { shape = terrain(hills, 80 m, 1 m); material = grass; fixed = true }
+
+body Hero {
+  shape = capsule(0.35 m, 1.7 m)
+  material = leather
+  color = "#94a19b"
+  position = vec3(0 m, hills(0 m, 6 m) + 0.9 m, 6 m)
+  upright = true
 }
 
-entity Coin[3] {
-  x = 3 m + index * 2 m
-  taken = false
+body Step[6] {
+  shape = box(2 m, 0.5 m, 2 m)
+  material = if mod(index, 2) == 0 then oak else granite
+  position = vec3(0 m, 1 m + index * 0.9 m, 1 m - index * 2.4 m)
+  fixed = true
 }
 
-fn reached(a: m, b: m) -> bool {
-  return abs(a - b) < 0.5 m
+body Crate[8] {
+  shape = box(0.6 m, 0.6 m, 0.6 m)
+  material = pine
+  position = vec3((index - 3.5) * 0.9 m, 3 m, 3 m)
 }
 
 tick {
-  let way = (if right then 1 else 0) - (if left then 1 else 0)
-  pos.x = clamp(pos.x + way * RUN * dt, -10 m, 10 m)
-  if jump.pressed and grounded { vy = 9 m/s }
-  vy -= GRAVITY * dt
-  pos.y += vy * dt
-  grounded = pos.y <= 0 m
-  if grounded {
-    pos.y = 0 m
-    vy = 0 m/s
+  heading -= look.x
+  let want = yaw(heading) * vec3(move.x, 0, -move.y) * RUN
+  walk(Hero, want)
+  Hero.facing = yaw(heading)
+  if jump.pressed and grounded(Hero) {
+    kick(Hero, vec3(0, 1, 0) * HOP * Hero.mass)
+    play(Boing)
   }
-  for c in Coin {
-    if not c.taken and reached(pos.x, c.x) {
-      c.taken = true
-      coins += 1
-    }
+  best = max(best, Hero.position.y)
+  if touching(Hero, Step[5]) and phase == Phase.Playing {
+    phase = Phase.Won
+    play(Fanfare)
   }
+  if Hero.position.y < -20 m { Hero.position = vec3(0 m, 3 m, 6 m) }
 }
 
-draw {
-  camera(0 m, 3 m, 22 m)
-  background("#dcefe3")
-  box(0 m, -0.5 m, 40 m, 1 m, "#6b8f71")
-  for c in Coin { if not c.taken { circle(c.x, 0.5 m, 0.25 m, "#e9b44c") } }
-  circle(pos.x, pos.y + 0.4 m, 0.4 m, "#6c757d")
-  label(0 m, 7 m, "Coins", coins)
+view {
+  chase(Hero, 6 m, 2.6 m)
+  sun(35 deg, 220 deg)
+  clouds(0.4)
+  // Two ears and a nose. They have no physics, so they just come along.
+  let head = Hero.position + vec3(0, 0.6 m, 0)
+  for side in 0..2 {
+    place(sphere(0.17 m), cloth, head + Hero.facing * vec3((side * 2 - 1) * 0.33 m, 0.18 m, 0), Hero.facing, "#7d8a84")
+  }
+  place(sphere(0.08 m), rubber, head + Hero.facing * vec3(0, -0.02 m, -0.34 m))
 }
 
-always "on the map" { abs(pos.x) <= 10 m and pos.y >= 0 m }
-always "coins add up" { coins == (count c in Coin: c.taken) }
-goal "every coin" { all c in Coin: c.taken }
-
-playtest "running right collects coins" {
-  hold right for 2 s
-  expect coins == 3
+hud {
+  stat("Highest", best)
+  if phase == Phase.Won { message("You made it!") } else { hint("Climb to the top step") }
 }
 
-explore { bots 200; time 20 s }
+sound Boing { tone("triangle", 220 Hz, 520 Hz, 0.18 s, 0.4) }
+sound Fanfare { strike(brass, 0.25 m); pause(0.15 s); strike(brass, 0.18 m) }
+
+always "never lost for good" { Hero.position.y > -30 m }
+goal "get onto the first step" { grounded(Hero) and Hero.position.y > 1.6 m }
+
+playtest "you can walk and jump" {
+  run 0.5 s
+  hold move = vec2(0, 1) for 0.5 s
+  expect Hero.position.z < 4.5 m
+  hold jump for 0.1 s
+  expect Hero.velocity.y > 3 m/s
+}
 ```
 
 ## Rules of the language
 
-- Sections: `game "Name" sketch|ship`, `rate 60 Hz`, `input { }`, `const NAME = value`, `state { }`, `entity Name[count] { }`, `fn name(a: type) -> type { }`, `tick { }`, `draw { }`, `always "label" { condition }`, `goal "label" { condition }`, `playtest "label" { steps }`, `explore { bots n; time t }`.
-- One statement per line, or separate them with `;`. Comments start with `//`.
-- Units follow a number: `3 m`, `9.81 m/s^2`, `60 kN/m`, `45 deg`. No spaces inside a compound unit. Units: m cm mm km ft inch kg g s ms h Hz N kN J W Pa px rad deg.
-- `+ - < > ==` and assignment need matching units. `*` and `/` combine units. A plain `0` fits any unit. Angles are plain numbers, but a literal in sin, cos or tan needs `deg` or `rad`.
-- Names cannot be units (`m`, `g`, `s`, `h`, `N`, `J`, `W`, ...), built-ins or keywords. Names cannot be reused.
-- Types: a unit such as `m/s`, or `num`, `bool`, `vec2 m`, `vec3 m/s`.
-- Statements: `let x = v` (fixed), `var x = v` (can change), `x = v`, `+= -= *= /=`, `if c { } else if d { } else { }`, `for c in Entity { }`, `for i in 0..10 { }`, `return v`. There is no `while`, and no recursion.
-- Expressions: `and or not`, `if c then a else b`, `x^2` (whole powers), `all c in E: cond`, `any c in E: cond`, `count c in E: cond`, `Entity[0].field`, `c.index`, `v.x`.
-- An input is true while held. `jump.pressed` is true on the first tick of a press. Inputs can be read in `tick` and `draw` only.
-- Only `tick` can change state. `draw`, `fn`, `always` and `goal` cannot. `random(lo, hi)` works only in `tick` and starting values.
-- Built-in values: `dt` (length of one tick), `time` (seconds so far), `PI`.
-- Built-in functions: abs min max clamp sign floor ceil round sqrt sin cos tan atan2 lerp mod random vec2 vec3 length normalize dot cross distance.
-- Drawing, in metres with y up: `camera(x, y, width)`, `background(color)`, `circle(x, y, r, color)`, `box(x, y, w, h, color)` centred, `line(x1, y1, x2, y2, thickness, color)`, `label(x, y, text or values...)`.
-- Playtest steps: `run 1 s`, `hold right, jump for 0.5 s`, `set x = 3 m`, `expect cond`, `expect cond within 2 s`.
+- One statement per line, or separate them with `;`. Comments start with `//`. Sections can come in any order.
+- Units follow a number: `3 m`, `9.81 m/s^2`, `45 deg`, `800 lm`. No spaces inside a compound unit. Units: m mm cm km ft inch kg g s ms h Hz N kN J W kW Pa kPa MPa GPa K lm lx px rad deg.
+- `+ - < > ==` and assignment need matching units. `*` and `/` combine units. A plain `0` fits any unit. Angles are plain numbers, but a literal angle needs `deg` or `rad`.
+- In 3D: x is right, y is up, and forward is -z. Positions are in metres and are the centre of a thing.
+- Types: a unit such as `m/s`, or `num`, `bool`, `color`, `rot`, `vec2 m`, `vec3 m/s`, the name of an enum, or the name of a body or entity.
+- Statements: `let x = v` (fixed), `var x = v` (can change), `x = v`, `+= -= *= /=`, `if c { } else if d { } else { }`, `for c in Crate { }`, `for i in 0..10 { }`, `return v`. There is no `while` and no recursion.
+- Expressions: `and or not`, `if c then a else b`, `x^2` (whole powers), `all c in E: cond`, `any c in E: cond`, `count c in E: cond`, `sum c in E: value`, `E[i].field`, `c.index`, `v.x`. A colour is text like `"#3b7a57"`.
+- `rot * vec3` turns a vector; `rot * rot` adds rotations. Write `vec3(0, 1, 0) * 5 m/s` or `vec3(0 m/s, 5 m/s, 0 m/s)`.
+- Only `tick`, and functions without `->`, can change anything. `fn name(a: type) -> type { }` works something out; `fn name(a: type) { }` is an action called from tick.
+- Names can't be units (m, s, g, h, N, J, W ...), language words or names already used. Words like `speed`, `mass` and `material` are free to use.
+- Inputs: `input { jump, move: stick, look: turn }`. A button is true while held, and `jump.pressed` and `jump.released` are true for one tick. A stick is a vec2 from -1 to 1, with y up. A turn is a vec2 of radians since the last tick. Phones get on-screen controls for all of them automatically.
+- `players 4` makes a game for 4. Then inputs belong to `Player[i]`: `for p in Player { if p.jump.pressed { ... } }`. `p.here` is false for someone who left. You can declare `body Player[4] { ... }` yourself. In view and hud, `me` is the number of the player at this screen. Online play needs no other code.
 - `sketch` turns unit mistakes into warnings. `ship` makes them errors and needs at least one `always` or `playtest`.
+- The same game, seed and inputs always give the same bits, on every computer. `random(lo, hi)` works in tick and starting values.
+
+## Sections
+
+- `game "Name" sketch|ship`, `rate 60 Hz` (1 to 1000; use 60 for 3D), `players 2`, `input { }`
+- `const NAME = value`, `enum Phase { Menu, Playing }` (use as `Phase.Menu`)
+- `state { score = 0 }`, `keep { best }` (state values remembered between games)
+- `entity Coin[20] { x = 0 m; taken = false }`: a group of things without physics. `index` is each one's number.
+- `body Crate[20] { shape = ...; material = ...; position = ...; hits = 0 }`: a group with real physics, drawn for you. Leave out `[20]` for a single one, then use it by name: `Car.velocity`.
+- `joint Name = hinge(...)` or `joint Name[9] = rope(Bead[index], Bead[index + 1], 0.3 m)`
+- `world { }`, `material Name { like = rubber; bounce = 0.95 }`
+- `cloth Flag { width = 2 m; height = 1.2 m; position = vec3(...); pin = "left" }` (pin: "top", "left", "corners" or "none"; also grid, facing, material, color, weight)
+- `tick { }`, `view { }` (3D camera and light), `hud { }` (words on screen), `draw { }` (2D pictures)
+- `sound Ping { tone("sine", 880 Hz, 440 Hz, 0.2 s) }`, `music Theme { tempo 96; bass "C2 . G2 ."; pad "Cm _ Ab _"; drums "k.x.o.x." }`. Each word of music lasts half a beat: notes like C4 or F#3, chords like Am or C4+E4+G4, `.` rests and `_` holds. Instruments: bass pad pluck bells strings lead flute piano drums (k kick, o snare, x hat, t tom). Add `once` to play it one time.
+- `always "label" { condition }` must stay true; bots try to break it. `goal "label" { condition }` should be reachable.
+- `playtest "label" { run 1 s; hold jump, move = vec2(0, 1) for 0.5 s; hold Player[1].fire for 1 s; set x = 3 m; expect cond; expect cond within 2 s }`
+- `explore { bots 30; time 20 s }`
+- `tune BOUNCE = 0.7 in 0.3..0.95` and `match "real.csv" { height = Ball.position.y }`: `koalistic fit` finds the values that match something measured, such as a video of a real ball. The file needs a `time` column in seconds.
+
+## Bodies
+
+Every body has these fields, plus any of your own. All can be read and changed in tick, except shape, material and mass.
+
+- `shape` (shape): needed: sphere(), box(), capsule() and so on
+- `material` (material): a real material such as oak or steel; decides weight, grip, bounce, sound and looks. Default plastic
+- `position` (vec3 m): where its centre of mass is
+- `velocity` (vec3 m/s): how it moves
+- `facing` (rot): which way it is turned
+- `spin` (vec3 1/s): how it turns, about each axis
+- `mass` (kg): worked out from the material and shape unless you set it
+- `fixed` (bool): true for things that never get pushed, such as floors
+- `upright` (bool): true for characters that should not fall over
+- `ghost` (bool): true to notice touches without blocking anything
+- `active` (bool): false takes it out of the world; true puts it back
+- `visible` (bool): false hides it but keeps it solid
+- `color` (color): paints it, instead of the material's own colour
+
+## The world block
+
+- `gravity` (m/s^2): 9.81 m/s^2 unless you change it; a vec3 can point anywhere
+- `air` (kg/m^3): air density, 1.2 kg/m^3 unless you change it; 0 for no drag
+- `wind` (vec3 m/s): moving air
+- `water` (m): height of the water; leave out for no water
+- `waves` (m): height of the waves, trough to crest
+- `quiet` (bool): true turns off the automatic sounds of things that touch
+
+## Shapes
+
+- `sphere(radius: m) -> shape`: a ball
+- `box(width: m, height: m, depth: m) -> shape`: a box, centred
+- `capsule(radius: m, height: m) -> shape`: a cylinder with round ends, good for characters
+- `cylinder(radius: m, height: m) -> shape`: an upright cylinder
+- `cone(radius: m, height: m) -> shape`: an upright cone
+- `ground() -> shape`: endless flat ground
+- `terrain(height: fn, across: m, cell: m) -> shape`: land from a function fn hills(x: m, z: m) -> m
+- `compound(shape: shape, offset: vec3 m, ...pairs) -> shape`: several shapes stuck together, each with an offset
+- `model(file: text, tall: m) -> shape`: a .glb 3D model, scaled to this height
+
+## Materials
+
+One word decides how a thing weighs, slides, bounces, sounds and looks.
+
+- steel: 7850 kg/m^3, friction 0.57, bounce 0.72, metal
+- iron: 7870 kg/m^3, friction 0.6, bounce 0.6, metal
+- rust: 7000 kg/m^3, friction 0.7, bounce 0.35
+- aluminium: 2700 kg/m^3, friction 0.5, bounce 0.65, metal
+- copper: 8960 kg/m^3, friction 0.5, bounce 0.55, metal
+- brass: 8500 kg/m^3, friction 0.45, bounce 0.6, metal
+- gold: 19300 kg/m^3, friction 0.45, bounce 0.4, metal
+- silver: 10490 kg/m^3, friction 0.45, bounce 0.5, metal
+- chrome: 7190 kg/m^3, friction 0.41, bounce 0.7, metal
+- oak: 720 kg/m^3, friction 0.45, bounce 0.5
+- pine: 510 kg/m^3, friction 0.45, bounce 0.45
+- walnut: 640 kg/m^3, friction 0.42, bounce 0.48
+- bark: 420 kg/m^3, friction 0.7, bounce 0.25
+- cork: 180 kg/m^3, friction 0.65, bounce 0.6
+- cardboard: 200 kg/m^3, friction 0.45, bounce 0.25
+- paper: 800 kg/m^3, friction 0.45, bounce 0.2
+- concrete: 2400 kg/m^3, friction 0.75, bounce 0.6
+- brick: 1920 kg/m^3, friction 0.65, bounce 0.5
+- asphalt: 2350 kg/m^3, friction 0.85, bounce 0.45
+- granite: 2700 kg/m^3, friction 0.6, bounce 0.65
+- marble: 2710 kg/m^3, friction 0.45, bounce 0.62
+- rock: 2650 kg/m^3, friction 0.65, bounce 0.5
+- ceramic: 2400 kg/m^3, friction 0.45, bounce 0.6
+- tile: 2300 kg/m^3, friction 0.5, bounce 0.6
+- glass: 2500 kg/m^3, friction 0.4, bounce 0.68, see-through
+- plaster: 1200 kg/m^3, friction 0.6, bounce 0.35
+- sand: 1600 kg/m^3, friction 0.65, bounce 0.05
+- soil: 1400 kg/m^3, friction 0.7, bounce 0.1
+- grass: 1300 kg/m^3, friction 0.5, bounce 0.3
+- gravel: 1700 kg/m^3, friction 0.7, bounce 0.15
+- snow: 300 kg/m^3, friction 0.2, bounce 0.02
+- ice: 917 kg/m^3, friction 0.03, bounce 0.35, see-through
+- rubber: 1150 kg/m^3, friction 1, bounce 0.82
+- plastic: 1050 kg/m^3, friction 0.35, bounce 0.55
+- foam: 40 kg/m^3, friction 0.7, bounce 0.4
+- leather: 900 kg/m^3, friction 0.55, bounce 0.6
+- cloth: 400 kg/m^3, friction 0.55, bounce 0.1
+- skin: 1010 kg/m^3, friction 0.7, bounce 0.2
+- wax: 930 kg/m^3, friction 0.4, bounce 0.2
+- tennis: 370 kg/m^3, friction 0.6, bounce 0.75
+
+Make your own with `material Name { like = oak; ... }`. It can set: like (material), density (kg/m^3), friction (num), bounce (num), stiffness (Pa), damping (num), rolling (num), color (color), roughness (num), metal (bool), clear (num), tint (color), glow (num). `glow` is brightness in candela per square metre; 5000 is a bright screen or sign.
+
+## Joints
+
+`world` can stand in for the second body. Joined bodies don't bump into each other.
+
+- `ball(a: body, b: body|world, at: vec3 m) -> joint`: a ball and socket at a point
+- `hinge(a: body, b: body|world, at: vec3 m, axis: vec3 num, from?: angle, to?: angle) -> joint`: turns about one axis, between two angles if you give them
+- `weld(a: body, b: body|world, at: vec3 m) -> joint`: glued
+- `slider(a: body, b: body|world, axis: vec3 num) -> joint`: moves along one line, such as a lift
+- `rope(a: body, b: body|point, length: m) -> joint`: can go slack but never longer
+- `spring(a: body, b: body|point, length: m, stiffness: N/m, damping: N*s/m) -> joint`: pulls and pushes back to its length
+- `wheel(car: body, at: vec3 m, radius: m, travel: m, stiffness: N/m, damping: N*s/m) -> joint`: a sprung wheel with a real tyre; `at` is measured from the car
+
+You can read these from a joint:
+
+- `angle` (num): how far a hinge or wheel has turned
+- `spin` (1/s): how fast a wheel turns
+- `load` (N): weight on a wheel
+- `slip` (num): how much a tyre slides; over about 0.15 it squeals
+- `squash` (m): how far a wheel's spring is pressed in
+- `broken` (bool): true after cut()
+
+## Acting on the world (tick only)
+
+- `push(b: body, force: vec3 N, at?: vec3 m)`: pushes for this tick; call it every tick to keep pushing. At a point, it also turns the body
+- `kick(b: body, impulse: vec3 kg*m/s, at?: vec3 m)`: one sudden hit
+- `twist(b: body, torque: vec3 N*m)`: turns it for this tick
+- `walk(b: body, velocity: vec3 m/s, grip?: m/s^2)`: moves a character sideways towards a speed, leaving falling alone
+- `motor(j: joint, speed: 1/s, torque: N*m)`: drives a hinge at a speed, using at most this torque
+- `slide(j: joint, speed: m/s, force: N)`: drives a slider at a speed, using at most this force
+- `steer(wheel: joint, angle: angle)`: turns a wheel; positive is right
+- `drive(wheel: joint, torque: N*m)`: engine torque on a wheel; negative is reverse
+- `brake(wheel: joint, torque: N*m)`: brake torque on a wheel
+- `cut(j: joint)`: breaks a joint for good
+- `play(sound: sound, volume?: num, pitch?: num)`: plays a sound, or starts music
+- `play_at(sound: sound, at: vec3 m, volume?: num, pitch?: num)`: plays a sound from a place in the world
+- `stop(sound: sound)`: stops music
+
+## Asking about the world
+
+- `touching(a: body, b: body|group) -> bool`: are they in contact? b can be one body or a whole group
+- `grounded(b: body) -> bool`: is something underneath holding it up?
+- `impact(b: body) -> m/s`: speed of the hardest knock it took this tick
+- `speed(b: body) -> m/s`: how fast it moves
+- `ray(from: vec3 m, direction: vec3 any, most: m, skip?: body) -> m`: distance to the first solid thing, or `most` when nothing is there
+- `sees(from: vec3 m, b: body, skip?: body) -> bool`: can this point see the body with nothing in the way?
+- `way(from: vec3 m, to: vec3 m, clearance?: m) -> vec3 num`: the direction to walk to get there around fixed bodies; zero when there is no way
+- `water_height(at: vec3 m) -> m`: height of the water surface there, waves included
+- `every(gap: s) -> bool`: true on one tick in each gap: if every(2 s) { ... }
+
+## The view block (3D)
+
+Bodies are drawn for you. Without a view block you still get daylight and a camera you can drag.
+
+- `camera(eye: vec3 m, target: vec3 m)`: where the camera is and what it looks at
+- `chase(b: body, behind: m, above: m)`: a camera that follows smoothly behind a body
+- `orbit(centre: vec3 m, distance: m)`: a camera the player can drag around
+- `lens(length: m)`: focal length on a full-frame camera: 24 mm is wide, 85 mm is close
+- `aperture(f: num)`: f-number: 1.8 blurs the background, 16 keeps everything sharp
+- `focus(distance: m)`: what distance is sharp; without it, the target is
+- `exposure(stops: num)`: brighter (+1 doubles) or darker
+- `sun(height: angle, bearing: angle)`: height above the horizon, and direction from north (-z) clockwise. Below 0 deg is night
+- `haze(amount: num)`: dust in the air: 1 is clear, 5 is hazy
+- `clouds(cover: num)`: from 0 (clear) to 1 (overcast)
+- `fog(sight: m)`: how far you can see
+- `lamp(at: vec3 m, power: lm, warmth?: K)`: a bulb: 800 lm at 2700 K is a warm room light
+- `spot(at: vec3 m, direction: vec3 any, spread: angle, power: lm, warmth?: K)`: a spotlight
+- `place(shape: shape, material: material, at: vec3 m, facing?: rot, color?: color)`: draws something that has no physics
+- `animate(b: body, clip: words, at: s)`: plays a movement stored in a model, such as "Run"; pass time to loop it. Movements without a name are "clip 1", "clip 2" and so on
+- `tag(at: vec3 m, ...)`: text that floats in the world, such as a name
+- `smoke(at: vec3 m, amount: num)`: smoke from a point while it is called
+- `fire(at: vec3 m, size: m)`: a flame with light and smoke
+- `sparks(at: vec3 m, amount: num)`: glowing sparks
+- `hear(sound: sound, at: vec3 m, pitch?: num, volume?: num)`: a looping sound that lasts while it is called, such as an engine
+
+## The hud block
+
+- `stat(name: words, ...)`: a small readout in the corner
+- `message(...)`: big words in the middle
+- `hint(...)`: a line of help at the bottom
+- `bar(name: words, amount: num, color?: color)`: a meter from 0 to 1
+- `crosshair()`: a small aiming mark
+
+## The draw block (2D)
+
+Distances are in metres with y up: `camera(x, y, width)`, `background(color)`, `circle(x, y, r, color)`, `box(x, y, w, h, color)` centred, `line(x1, y1, x2, y2, thickness, color)`, `label(x, y, text or values...)`.
+
+## Sounds
+
+Things that touch make the right sound by themselves. For the rest, write a `sound` block out of these layers:
+
+- `tone(wave: text, from: Hz, to: Hz, length: s, volume?: num)`: a sweep: "sine", "triangle", "square" or "saw"
+- `strike(material: material, size: m, volume?: num)`: the knock of a real material this big
+- `hiss(pitch: Hz, length: s, volume?: num)`: a burst of noise around a pitch: wind, a splash, a snare
+- `engine(cylinders: num)`: an engine at 1000 rpm; raise its pitch with hear()
+- `pause(length: s)`: what follows starts this much later
+- `file(name: text)`: a recorded sound such as "splash.mp3"
+
+Play them from tick with `play(Ping)` or `play_at(Ping, position)`, or keep one going from view with `hear(Motor, position, pitch, volume)`.
+
+## Maths
+
+Built-in values: `dt` (length of one tick), `time` (seconds so far), `PI`.
+
+- `abs(x)`: size without the sign
+- `min(a, b)`: the smaller
+- `max(a, b)`: the larger
+- `clamp(x, low, high)`: keeps x between two limits
+- `sign(x)`: -1, 0 or 1
+- `floor(x)`: rounds down
+- `ceil(x)`: rounds up
+- `round(x)`: rounds to the nearest whole number
+- `sqrt(x)`: square root, units included
+- `sin(angle)`: sine
+- `cos(angle)`: cosine
+- `tan(angle)`: tangent
+- `atan2(y, x)`: the angle of a direction
+- `lerp(a, b, t)`: blends numbers, vectors, colours or rotations
+- `mod(a, b)`: remainder that is never negative
+- `random(low, high)`: a random number; only in tick and starting values
+- `approach(x, target, most)`: moves x towards target by at most this much
+- `vec2(x, y)`: makes a vector
+- `vec3(x, y, z)`: makes a vector: x right, y up, z towards you
+- `length(v)`: how long a vector is
+- `normalize(v)`: the same direction, one long
+- `dot(a, b)`: how much two directions agree
+- `cross(a, b)`: a direction square to both
+- `distance(a, b)`: how far apart two points are
+- `exp(x: num) -> num`: e to the power x
+- `log(x: num) -> num`: the natural logarithm
+- `pow(x: num, power: num) -> num`: x to any power; x^2 is quicker for whole powers
+- `asin(x: num) -> num`: the angle whose sine is x
+- `acos(x: num) -> num`: the angle whose cosine is x
+- `ease(x: num) -> num`: turns 0 to 1 into a smooth start and stop
+- `noise(x: num, y?: num, z?: num) -> num`: smooth random hills from about -1 to 1, the same every time
+- `rgb(r: num, g: num, b: num) -> color`: a colour from three numbers from 0 to 1
+- `turn(axis: vec3 num, angle: angle) -> rot`: a rotation about any axis
+- `yaw(angle: angle) -> rot`: turns left (about up)
+- `pitch(angle: angle) -> rot`: tips the nose up (about right)
+- `roll(angle: angle) -> rot`: leans left (about back)
+- `look_along(direction: vec3 any) -> rot`: the upright rotation that faces a direction
+- `forward(facing: rot) -> vec3 num`: which way it faces
+- `rightward(facing: rot) -> vec3 num`: its right-hand side
+- `upward(facing: rot) -> vec3 num`: its top
+- `inverse(facing: rot) -> rot`: the rotation that undoes this one
 
 ## Error codes
 
-K001 syntax or unknown unit. K101 unknown name. K102 name used twice. K103 reserved name. K104 entity index too high. K201 units don't match. K202 wrong kind of value. K203 angle without a unit. K301 changing something that can't change here. K302 recursion. K303 not allowed in this block. K401 ship mode without a rule or playtest.
+- K001: syntax, or a unit that doesn't exist
+- K101: an unknown name
+- K102: a name used twice
+- K103: a reserved name
+- K104: an index past the end
+- K201: units that don't match
+- K202: the wrong kind of value
+- K203: an angle without a unit
+- K301: changing something that can't change here
+- K302: a function that ends up calling itself
+- K303: something used in a block where it isn't allowed
+- K305: an input that doesn't say whose it is
+- K401: ship mode without a rule or playtest
+
+Most errors come with the fix. `koalistic fix` applies the safe ones.
