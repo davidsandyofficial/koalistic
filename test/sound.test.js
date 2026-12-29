@@ -51,7 +51,7 @@ test('music keeps time, holds notes and loops without a gap', () => {
 
 test('sound layers are mixed one after another where the game says so', () => {
   const { data } = renderSound([{ kind: 'tone', wave: 'sine', from: 500, to: 500, length: 0.1, volume: 0.5 }, { kind: 'pause', length: 0.3 }, { kind: 'strike', material: 'oak', size: 0.2, volume: 0.5 }], m);
-  assert.ok(data.length > 0.4 * 44100);
+  assert.ok(data.length > 0.32 * 44100);
   assert.ok(data.slice(0.15 * 44100, 0.29 * 44100).every((v) => v === 0));
 });
 

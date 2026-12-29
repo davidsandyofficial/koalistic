@@ -37,7 +37,7 @@ export function strike(m, size, { seed = 1, rate = RATE } = {}) {
   const shakes = dead ? [] : SHAKES.map((k, i) => {
     const f = low * k * (1 + next() * 0.018);
     // Energy lost inside the material, plus what leaks into the air and whatever holds it.
-    const fade = Math.PI * f * m.loss * 1.6 + 3 + 26 * Math.min(1, m.loss * 12) + 0.0008 * f;
+    const fade = Math.PI * f * m.loss * 0.9 + 3 + 26 * Math.min(1, m.loss * 12) + 0.0008 * f;
     return { f, fade, size: (0.55 + 0.45 * Math.abs(next())) / (1 + i * 0.42), turn: next() * Math.PI };
   }).filter((q) => q.f < rate * 0.45);
   const long = dead ? 0.22 : Math.min(3.5, 6.5 / Math.min(...shakes.map((q) => q.fade)));
@@ -220,6 +220,7 @@ export function playNote(instrument, f, length, { rate = RATE } = {}) {
     // A plucked string: noise going round and round a loop that slowly softens it.
     const size = Math.max(2, Math.round(rate / f - 0.5));
     const line = Float32Array.from({ length: size }, () => next());
+    for (let pass = 0; pass < 6; pass++) for (let i = 0; i < size; i++) line[i] = (line[i] + line[(i + 1) % size] + line[(i + size - 1) % size]) / 3; // a finger, not a pick
     let k = 0;
     for (let i = 0; i < N; i++) {
       out[i] = line[k];
@@ -253,7 +254,7 @@ export function playNote(instrument, f, length, { rate = RATE } = {}) {
         v += make(phase[k], g / rate);
       });
       if (instrument === 'flute') v += next() * 0.06 + 0.25 * Math.sin(TAU * phase[0] * 2);
-      if (instrument === 'bass') v += Math.sin(TAU * phase[0]) * 0.9;
+      if (instrument === 'bass') v += Math.sin(TAU * phase[0]) * 2.2;
       const open = instrument === 'bass' ? cut * (1 + 2 * Math.exp(-t * 9)) : cut;
       const k = 1 - Math.exp((-TAU * open) / rate);
       a += (v / voices.length - a) * k;
