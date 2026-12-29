@@ -19,7 +19,7 @@ const STYLE = `
 .koala canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .koala :focus-visible { outline: 3px solid #ffd166; outline-offset: 2px; }
 .koala [hidden] { display: none !important; }
-.k-bare > .k-words, .k-bare > .k-top, .k-bare > .k-pad, .k-bare > .k-keys { display: none !important; }
+.k-bare > .k-words, .k-bare > .k-top, .k-bare > .k-pad, .k-bare > .k-keys, .k-bare > .k-wait { display: none !important; }
 .k-words { position: absolute; inset: 0; pointer-events: none; padding: max(12px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); text-shadow: 0 1px 2px rgb(0 0 0 / .75), 0 0 14px rgb(0 0 0 / .45); }
 .k-stats { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; max-width: 62%; }
 .k-stat { display: flex; gap: 8px; align-items: baseline; }
@@ -111,6 +111,14 @@ export function keyPlan(controls) {
   for (const { name } of buttons) if (!plan.get(name)?.length) give(name, [spare.find((c) => !taken.has(c)) ?? 'Space']);
   return plan;
 }
+/** Whether this computer's graphics are the kind built into an older processor, or none at all. */
+function modest() {
+  const gl = document.createElement('canvas').getContext('webgl2');
+  const about = gl?.getExtension('WEBGL_debug_renderer_info');
+  const name = about ? gl.getParameter(about.UNMASKED_RENDERER_WEBGL) : '';
+  gl?.getExtension('WEBGL_lose_context')?.loseContext();
+  return /Intel.*\b(U?HD) Graphics|SwiftShader|llvmpipe|Basic Render/i.test(name);
+}
 const keyName = (code = '') => ({ Space: 'space', ShiftLeft: 'shift', ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Enter: 'enter' })[code] ?? code.replace(/^(Key|Digit)/, '').toLowerCase();
 
 /**
@@ -131,7 +139,7 @@ const keyName = (code = '') => ({ Space: 'space', ShiftLeft: 'shift', ArrowLeft:
  * @param {object} [options.start] what the names in the game's `keep` start as, such as { level: 3 }
  * @param {() => object} [options.inputs] gives what is held down now, such as { move: [0, 1], jump: true }
  * @param {(sim: object) => void} [options.ticked] called after every tick, to read the game with sim.read('score')
- * @returns {object} with restart(values), play(sound, volume, pitch), film(options), sound, paused, sim and stop()
+ * @returns {object} with ready, restart(values), play(sound, volume, pitch), film(options), sound, paused, sim and stop()
  */
 export function playGame(home, program, { models, loadFile, connect, seed, quality, quiet = false, links = [], bare = false, start = null, inputs = null, ticked = null } = {}) {
   const solid = program.bodyGroups.length > 0 || program.view !== null;
@@ -153,7 +161,8 @@ export function playGame(home, program, { models, loadFile, connect, seed, quali
   const pad = el('div', { className: 'k-pad', hidden: true }, el('i'));
   const keys = el('div', { className: 'k-keys' });
   const sheet = el('div', { className: 'k-sheet', hidden: true });
-  root.append(canvas, words, tags, pad, keys, top, sheet);
+  const wait = el('div', { className: 'k-load k-wait', hidden: true }, el('p', { textContent: 'Getting the picture ready', role: 'status' }));
+  root.append(canvas, words, tags, wait, pad, keys, top, sheet);
   home.replaceChildren(root);
 
   const find = materialFinder(program);
@@ -173,27 +182,44 @@ export function playGame(home, program, { models, loadFile, connect, seed, quali
   let now = null;
   let owed = 0;
   let last = 0;
+  let seen = !solid; // the picture is ready, so the game can go on
+  let tellReady = null;
+  const ready = new Promise((done) => (tellReady = done));
   let watch = null; // set while a replay or another page drives the game
 
   // --- quality ---------------------------------------------------------------------------------
-  const guess = touch ? 'low' : 'medium';
+  const guess = touch || modest() ? 'low' : 'medium';
   const pickQuality = () => (qualityNames.includes(settings.quality) ? settings.quality : quality ?? memory.read(`${store}/speed`) ?? guess);
   function openRenderer(name) {
     // A canvas can only ever have one drawing context, so a new quality needs a new canvas.
     const fresh = canvas.cloneNode();
-    canvas.replaceWith(fresh);
-    canvas = fresh;
-    renderer?.gl.getExtension('WEBGL_lose_context')?.loseContext();
-    renderer = createRenderer(canvas, { find, models, quality: name });
-    canvas.addEventListener('webglcontextlost', (e) => {
+    const other = { canvas: fresh, renderer: createRenderer(fresh, { find, models, quality: name, patient: true }) };
+    fresh.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
-      setTimeout(() => !stopped && canvas.isConnected && openRenderer(pickQuality()), 400);
+      setTimeout(() => !stopped && canvas === fresh && fresh.isConnected && openRenderer(pickQuality()), 400);
     });
-    pace = { sum: 0, n: 0, calm: 0 };
+    // The old picture goes on until the new one is ready to take over.
+    if (next) forget(next.renderer);
+    next = null;
+    if (seen && !renderer.gl.isContextLost()) next = other;
+    else {
+      seen = false;
+      changeTo(other);
+    }
   }
-  let pace = { sum: 0, n: 0, calm: 0 };
+  let next = null;
+  const forget = (r) => r?.gl.getExtension('WEBGL_lose_context')?.loseContext();
+  function changeTo(other) {
+    const old = renderer;
+    canvas.replaceWith(other.canvas);
+    ({ canvas, renderer } = other);
+    forget(old);
+    pace = { sum: 0, n: 0, calm: 0, first: 30 };
+  }
+  let pace = { sum: 0, n: 0, calm: 0, first: 30 };
   function keepPace(ms) {
-    if (settings.quality !== 'auto' || document.hidden) return;
+    if (settings.quality !== 'auto' || document.hidden || next) return;
+    if (pace.first-- > 0) return; // the first pictures are slow on any device
     pace.sum += Math.min(200, ms);
     if (++pace.n < 45) return;
     const mean = pace.sum / pace.n;
@@ -520,7 +546,7 @@ export function playGame(home, program, { models, loadFile, connect, seed, quali
     last = t;
     const dt = Math.min(0.25, gap / 1000);
     const tick = 1 / program.rate;
-    const running = !trouble && (!paused || match) && (sheet.hidden || match);
+    const running = (seen || match) && !trouble && (!paused || match) && (sheet.hidden || match);
     if (watch) watch(dt);
     else if (running) {
       owed = Math.min(owed + dt, match ? 0.25 : 0.1);
@@ -544,26 +570,43 @@ export function playGame(home, program, { models, loadFile, connect, seed, quali
       }
     }
     if (sim.tick % 30 === 0) remember();
-    draw(dt, running);
-    if (solid && running) keepPace(gap);
+    try {
+      draw(dt, running);
+    } catch (e) {
+      tellReady(Promise.reject(e));
+      throw e;
+    }
+    if (solid && seen && running) keepPace(gap);
   }
 
   function draw(dt, running) {
     const sharp = Math.min(devicePixelRatio || 1, solid ? (touch ? 1.6 : 1.5) : 2);
     const [w, h] = [Math.round(root.clientWidth * sharp), Math.round(root.clientHeight * sharp)];
     if (!w || !h) return;
+    if (next?.renderer.gl.isContextLost()) next = null;
+    if (next?.renderer.prepare(now ??= sim.scene(me))) {
+      changeTo(next);
+      next = null;
+    }
     if (canvas.width !== w || canvas.height !== h) [canvas.width, canvas.height] = [w, h];
     if (!solid) {
       sim.draw(createSurface(canvas.getContext('2d'), w, h), me);
       showWords(null);
+      tellReady();
       return;
     }
     now ??= sim.scene(me);
     const scene = running && !watch ? blend(before, now, Math.min(1, owed * program.rate)) : now;
+    if (!seen) {
+      seen = renderer.prepare(scene);
+      wait.hidden = seen;
+      if (!seen) return;
+    }
     operator.follow(scene, dt, sim, orbit);
     renderer.render(scene, operator.view(performance.now() / 1000, calm), dt);
     audio.frame(scene, operator.eye, operator.forward, dt, sim.state.world);
     showWords(scene);
+    tellReady();
   }
 
   // --- menus ------------------------------------------------------------------------------------------------
@@ -758,6 +801,8 @@ export function playGame(home, program, { models, loadFile, connect, seed, quali
 
   return {
     root,
+    /** Settles once the first picture shows. Getting it ready can take a new device some seconds. */
+    ready,
     /** Starts again, with other values for `keep` if you give some. */
     restart,
     canFilm: canFilm(),
@@ -814,7 +859,8 @@ export function playGame(home, program, { models, loadFile, connect, seed, quali
       removeEventListener('keyup', keyUp);
       removeEventListener('blur', letGo);
       document.removeEventListener('visibilitychange', onHide);
-      renderer?.gl.getExtension('WEBGL_lose_context')?.loseContext();
+      forget(next?.renderer);
+      forget(renderer);
       root.remove();
     },
   };

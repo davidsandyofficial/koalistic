@@ -153,7 +153,7 @@ export function createVista(gl, kit, shape, level, surveyOf) {
   const reach = (N / 4 - STEP / 2 - PATCH * 2 * Math.SQRT2) * CELL; // how far the finest pieces go
   const slide = Math.max(0.7, (1 + (PATCH * 2 * Math.SQRT2 * CELL) / reach) / 2 + 0.01);
   const id = `land${(serial += 1)}`;
-  kit.define(`${id}raw`, [FULL, RAW({ names: shape.names, depth: shape.depth, width: shape.width }, { surveys: shape.source.surveys, text: shape.source.text })]);
+  kit.define(`${id}raw`, [FULL, RAW({ names: shape.names, depth: shape.depth, width: shape.width }, shape.source)]);
   kit.define(`${id}look`, [FULL, LOOK]);
   const stack = () => kit.texture(N, N, G.RGBA16F, { target: G.TEXTURE_2D_ARRAY, layers: rings, wrap: G.REPEAT });
   const raw = stack();
@@ -243,6 +243,7 @@ export function createVista(gl, kit, shape, level, surveyOf) {
   function drawRaw(k, ...box) {
     kit.use(`${id}raw`);
     gl.bindFramebuffer(G.FRAMEBUFFER, rawTo[k]);
+    kit.set('uOne', 1);
     kit.set('uTexel', texel(k));
     surveys.forEach((s, i) => {
       kit.bind(`uSurvey${i}`, s.t);
@@ -285,6 +286,7 @@ export function createVista(gl, kit, shape, level, surveyOf) {
 
   return {
     shape,
+    programs: [`${id}raw`, `${id}look`],
     /** Where the drawing is measured from, in metres across the land. */
     get base() {
       return base;

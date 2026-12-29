@@ -2,7 +2,7 @@
 // each one stands, a tile at a time; the answers are read back so that only what the camera can
 // see is drawn, each at the detail its distance needs.
 
-import { heightCode } from './glsl.js';
+import { fillCode, heightCode } from './glsl.js';
 import { hash2 } from './land.js';
 import { PLANTS, PLANT_STRIDE, leafPicture } from './plants.js';
 
@@ -11,15 +11,18 @@ const SHEET = 8; // tiles along the picture that they are worked out in
 const VIEWS = 8; // directions each far-away tree is painted from
 const EACH = 8; // numbers for each thing standing somewhere
 
-const PLACE = (shape, name) => `#version 300 es
+/** Works out where things stand. All the spreads of a game share one program, because each takes long to get ready. */
+export const createScatterText = (shape, names) => `#version 300 es
 precision highp float;
 precision highp int;
 uniform ivec2 uFrom, uAt;
 uniform float uGap, uSeed, uWet; // uWet: how high the water stands
 uniform vec4 uRule; // least upright ground, metres kept from the road, snow line, is it green?
 uniform vec2 uSizes;
+uniform int uWhich; // which of the game's functions says how full a place is
 out vec4 color;
-${heightCode({ names: shape.names, depth: shape.depth, width: shape.width }, { surveys: shape.source.surveys, text: shape.source.text })}
+${heightCode({ names: shape.names, depth: shape.depth, width: shape.width }, shape.source)}
+${fillCode(names, shape.source)}
 void main() {
   ivec2 c = ivec2(gl_FragCoord.xy) - uAt + uFrom;
   uint h = hash2_(c + ivec2(int(uSeed)));
@@ -27,12 +30,16 @@ void main() {
   vec2 p = (vec2(c) + 0.5 + (vec2(float(h & 0xffffu), float(h >> 16u)) / 65535.0 - 0.5) * 0.86) * uGap;
   float pick = float(g & 0xffffu) / 65535.0, other = float(g >> 16u) / 65535.0;
   color = vec4(0.0);
-  if (pick >= ${name ? `f_${name}(p.x, p.y)` : '1.0'}) return;
+  if (pick >= fill_(p, uWhich)) return;
   float near_ = abs(road_(p).x) - ${(shape.width / 2).toFixed(3)};
   if (near_ < uRule.y) return;
-  float e = 0.5, y = land_(p, 0.25);
-  if (uRule.w > 0.5 && y < uWet + 0.25) return;
-  vec2 slope = vec2(land_(p + vec2(e, 0.0), 0.25) - y, land_(p + vec2(0.0, e), 0.25) - y) / e;
+  float y = 0.0; vec2 slope = vec2(0.0); bool dry = true;
+  for (int k = 0; k < 3 * uOne; k++) {
+    float q = land_(p + vec2(k == 1 ? 0.5 : 0.0, k == 2 ? 0.5 : 0.0), 0.25);
+    if (k == 0) { y = q; dry = uRule.w < 0.5 || y >= uWet + 0.25; if (!dry) break; }
+    else if (k == 1) slope.x = (q - y) / 0.5; else slope.y = (q - y) / 0.5;
+  }
+  if (!dry) return;
   if (1.0 / sqrt(1.0 + dot(slope, slope)) < uRule.x + (other - 0.5) * 0.08) return;
   float size = mix(uSizes.x, uSizes.y, other * other);
   if (uRule.w > 0.5) { float cold = (y - uRule.z + 330.0) / 260.0 + (pick - 0.5) * 0.8; if (cold > 1.0) return; size *= 1.0 - 0.55 * clamp(cold, 0.0, 1.0); }
@@ -51,6 +58,9 @@ export function createScatter(gl, kit, shape, { tier, linear }) {
   const kinds = new Map(); // meshes for each kind of thing
   const spreads = new Map(); // one for each scatter() in the game
   let leaves = null;
+  let wheres = []; // the game's functions that say how full a place is, in the order they turned up
+  const placing = () => `${id}/${wheres.length}`;
+  kit.define(placing(), [FULL, createScatterText(shape, wheres)]);
 
   // --- meshes -------------------------------------------------------------------------------------
 
@@ -95,6 +105,16 @@ export function createScatter(gl, kit, shape, { tier, linear }) {
     gl.texSubImage2D(G.TEXTURE_2D, 0, 0, 0, w, h, G.RGBA, G.UNSIGNED_BYTE, data);
     gl.generateMipmap(G.TEXTURE_2D);
     return leaves;
+  }
+
+  /** The game's function that says how full a place is, which the program that places things must know. */
+  function whereOf(s) {
+    const where = s.where?.name.replace(/^f\$/, '') ?? null;
+    if (where && !wheres.includes(where)) {
+      wheres = [...wheres, where];
+      kit.define(placing(), [FULL, createScatterText(shape, wheres)]);
+    }
+    return where;
   }
 
   /** A kind of plant. Each colour of it has its own far-away pictures, but shares its meshes. */
@@ -181,10 +201,9 @@ export function createScatter(gl, kit, shape, { tier, linear }) {
     if (!q) {
       const kind = kindFor(s.kind, s.color);
       const gap = Math.max(s.kind === 'tussock' ? 0.5 : 0.8, s.spacing);
-      const program = `${id}/${s.where?.name ?? 'all'}`;
-      kit.define(program, [FULL, PLACE(shape, s.where?.name.replace(/^f\$/, '') ?? '')]);
+      const where = whereOf(s);
       const lods = kind.meshes[0].length + (kind.plan.far ? 1 : 0);
-      q = { kind, gap, program, seed: 17 + i * 101, tiles: new Map(), reach: kind.plan.reach * share * (kind.plan.far ? 1 : Math.min(1.6, Math.max(1, gap / 1.2))), lists: kind.meshes.map(() => Array.from({ length: lods }, lively)), snowline };
+      q = { kind, gap, where, seed: 17 + i * 101, tiles: new Map(), reach: kind.plan.reach * share * (kind.plan.far ? 1 : Math.min(1.6, Math.max(1, gap / 1.2))), lists: kind.meshes.map(() => Array.from({ length: lods }, lively)), snowline };
       spreads.set(key, q);
     }
     q.color = s.color;
@@ -194,7 +213,7 @@ export function createScatter(gl, kit, shape, { tier, linear }) {
 
   /** Finds tiles that are near enough to need, and asks for the closest few that are missing. */
   function ask(eye, base, vistaKit) {
-    if (asked) return;
+    if (asked || !kit.ready(placing())) return;
     const missing = [];
     for (const q of spreads.values()) {
       const across = q.gap * SIDE;
@@ -231,8 +250,10 @@ export function createScatter(gl, kit, shape, { tier, linear }) {
     batch.forEach(({ q, i, j }, n) => {
       const at = [(n % SHEET) * SIDE, Math.floor(n / SHEET) * SIDE];
       const { plan } = q.kind;
-      kit.use(q.program);
+      kit.use(placing());
       vistaKit();
+      kit.set('uOne', 1);
+      kit.set('uWhich', q.where ? wheres.indexOf(q.where) : -1);
       kit.set('uAt', at);
       kit.set('uFrom', [i * SIDE, j * SIDE]);
       kit.set('uGap', q.gap);
@@ -423,6 +444,11 @@ export function createScatter(gl, kit, shape, { tier, linear }) {
 
   return {
     shape,
+    /** The programs that these things are placed and drawn with. */
+    programs(list) {
+      for (const s of list) if (PLANTS[s.kind]) whereOf(s);
+      return [placing(), 'plant', 'plantPrepass', 'plantShadow', 'plantPaint', 'far', 'farPrepass', 'farShadow'];
+    },
     update(list, eye, base, planes, snowline, water, vistaKit) {
       wet = water;
       for (const q of spreads.values()) q.used = false;

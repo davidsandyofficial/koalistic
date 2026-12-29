@@ -294,9 +294,12 @@ const game = playGame(document.querySelector('#game'), program, {
   inputs: () => ({ move: stick, jump: held }),  // what is pressed now
   ticked: (sim) => showScore(sim.read('score')),
 });
+await game.ready;                               // the first picture shows; take your loading screen away
 game.restart({ level: 4 });
 game.play('Ting');                              // one of the game's own sounds
 \`\`\`
+
+The first visit on a new device can take some seconds, while its graphics driver gets ready for the game. The page stays alive meanwhile and the game waits; later visits start at once.
 
 \`game.film({ seconds: 15, shape: 'tall', title: 'My run' })\` gives an MP4 of the last seconds. \`game.sound = true\` turns the sound on; browsers allow that only after a tap or a key.
 `;

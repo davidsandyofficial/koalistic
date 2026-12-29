@@ -35,7 +35,7 @@
 </header>
 <main class="wrap guide">
 <h1>Koalistic reference</h1>
-<p>Everything in version 0.4.1, written from the same tables the compiler uses. New here? Start with the <a href="guide.html">guide</a>. Working with a coding agent? Give it <a href="llms.txt">llms.txt</a>, which is this page as plain text.</p>
+<p>Everything in version 0.4.2, written from the same tables the compiler uses. New here? Start with the <a href="guide.html">guide</a>. Working with a coding agent? Give it <a href="llms.txt">llms.txt</a>, which is this page as plain text.</p>
 <ul class="toc">
   <li><a href="#rules-of-the-language">Rules of the language</a></li>
   <li><a href="#sections">Sections</a></li>
@@ -405,8 +405,10 @@ const game = playGame(document.querySelector('#game'), program, {
   inputs: () =&gt; ({ move: stick, jump: held }),  // what is pressed now
   ticked: (sim) =&gt; showScore(sim.read('score')),
 });
+await game.ready;                               // the first picture shows; take your loading screen away
 game.restart({ level: 4 });
 game.play('Ting');                              // one of the game's own sounds</pre>
+<p>The first visit on a new device can take some seconds, while its graphics driver gets ready for the game. The page stays alive meanwhile and the game waits; later visits start at once.</p>
 <p><code>game.film({ seconds: 15, shape: 'tall', title: 'My run' })</code> gives an MP4 of the last seconds. <code>game.sound = true</code> turns the sound on; browsers allow that only after a tap or a key.</p>
 
 <h2 id="models-voices-and-music-from-elsewhere">Models, voices and music from elsewhere</h2>

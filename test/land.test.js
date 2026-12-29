@@ -221,3 +221,45 @@ body Land { shape = landscape(hills, (20 + deep) * 1 m); material = grass; fixed
   assert.equal(landOf({}), landOf({}));
   assert.notEqual(landOf({}), landOf({ deep: 5 }));
 });
+
+test('the land for graphics cards is asked for once, in loops that no driver can write out', async () => {
+  // Windows drivers copy every call and unroll every short loop, and once took minutes over nine copies of the land.
+  const { heightCode } = await import('../src/glsl.js');
+  const { createScatterText } = await import('../src/scatter.js');
+  const { program } = compile(readFileSync(new URL('../examples/tussock-pass.koala', import.meta.url), 'utf8'));
+  const shape = createSim(program).state.$Land[0].$shape;
+  const about = [{ names: shape.names, depth: shape.depth, width: shape.width }, { surveys: shape.source.surveys, text: shape.source.text }];
+  const times = (text, call) => text.split('\n').filter((l) => !/^\s*(float|vec\d) \w+\(/.test(l)).join('\n').split(call).length - 1;
+  const text = heightCode(...about);
+  assert.equal(times(text, 'height_('), 1);
+  assert.match(text, /k < 3 \* uOne/);
+  const placing = createScatterText(shape, []);
+  assert.equal(times(placing, ' land_('), 1);
+});
+
+test('noise is collected and worked out in one loop, except where it depends on other noise', () => {
+  const { sites, text } = createSim(build(`game "Lumps" sketch
+fn bump(x: m, z: m) -> num { return noise(x / 90 m, z / 90 m) + 0.3 * noise(x / 31 m, z / 31 m, 2) }
+fn heap(x: m, z: m) -> num {
+  var sum = 0.0
+  for i in 0..4 { sum += bump(x + i * 70 m, z) }
+  if sum > 0.2 { return sum + noise(x / 20 m, z / 20 m, 7) }
+  return sum * ridges(x / 300 m, z / 300 m)
+}
+fn hills(x: m, z: m) -> m {
+  let w = noise(x / 200 m, z / 200 m, 3)
+  return 40 m * noise(x / 120 m + w * 0.6, z / 120 m) + 25 m * heap(x, z)
+}
+body Land {
+  shape = landscape(hills, 30 m)
+  material = grass
+  fixed = true
+}
+`)).state.$Land[0].$shape.source;
+  // Two places for each of four bumps, and one for w. What is bent by w, or comes after the "if", can't be known early.
+  assert.deepEqual(sites, { bump: 2, heap: 8, hills: 9 });
+  const using = (name) => text.split('\n').find((l) => l.includes(` u_${name}(`));
+  assert.ok(!/noise_|ridges_/.test(using('bump')));
+  assert.equal(using('heap').match(/noise_|ridges_/g).length, 2);
+  assert.match(using('hills'), /l_w = nOut\[at \+ 0\].*noise_\(.*u_heap\(l_x, l_z, at \+ 1\)/);
+});

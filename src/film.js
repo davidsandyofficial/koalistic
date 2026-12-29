@@ -135,6 +135,7 @@ function createSet(program, { models, find, width, height, quality = 'high', tit
     /** Lets far land load and the eye of the camera get used to the light. */
     async settle(sim) {
       if (!solid) return;
+      while (!renderer.prepare(sim.scene(me))) await new Promise((next) => setTimeout(next, 40));
       for (let i = 0; i < 40; i++) {
         shoot(sim, 1 / 30);
         await new Promise((next) => setTimeout(next, 0));

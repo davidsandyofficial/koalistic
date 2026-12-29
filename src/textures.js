@@ -17,17 +17,49 @@ const hash = (x, y, s) => {
 };
 const wrap = (i, n) => ((i % n) + n) % n;
 
+// Which way the noise leans at every corner of a grid, and where the points of cells() lie. They are the same for
+// every texel, so they are worked out once for each grid; a full-size pattern asks for them a hundred million times.
+const grids = new Array(1024);
+function gridFor(nx, ny, s, points) {
+  const at = (nx * 31 + ny * 7 + s * 5 + points) & 1023;
+  const old = grids[at];
+  if (old !== undefined && old.nx === nx && old.ny === ny && old.s === s && old.points === points) return old;
+  const N = nx * ny;
+  const g = { nx, ny, s, points, x: new Float64Array(N), y: new Float64Array(N), id: points ? new Float64Array(N) : null };
+  for (let j = 0; j < ny; j++) {
+    for (let i = 0; i < nx; i++) {
+      const k = j * nx + i;
+      if (points) [g.x[k], g.y[k], g.id[k]] = [hash(i, j, s) - 0.5, hash(i, j, s + 91) - 0.5, hash(i, j, s + 7)];
+      else {
+        const t = hash(i, j, s) * TAU;
+        g.x[k] = cos(t);
+        g.y[k] = sin(t);
+      }
+    }
+  }
+  grids[at] = g;
+  return g;
+}
+
 /** Smooth noise from -1 to 1 that repeats every nx by ny cells. */
 function noise(u, v, nx, ny, s) {
-  const [x, y] = [u * nx, v * ny];
-  const [i, j] = [floor(x), floor(y)];
-  const [a, b] = [x - i, y - j];
-  const [p, q] = [a * a * a * (a * (a * 6 - 15) + 10), b * b * b * (b * (b * 6 - 15) + 10)];
-  const g = (di, dj) => {
-    const t = hash(wrap(i + di, nx), wrap(j + dj, ny), s) * TAU;
-    return cos(t) * (a - di) + sin(t) * (b - dj);
-  };
-  return 1.5 * mix(mix(g(0, 0), g(1, 0), p), mix(g(0, 1), g(1, 1), p), q);
+  const x = u * nx;
+  const y = v * ny;
+  const i = floor(x);
+  const j = floor(y);
+  const a = x - i;
+  const b = y - j;
+  const p = a * a * a * (a * (a * 6 - 15) + 10);
+  const q = b * b * b * (b * (b * 6 - 15) + 10);
+  const { x: X, y: Y } = gridFor(nx, ny, s, 0);
+  const i0 = wrap(i, nx);
+  const i1 = i0 + 1 === nx ? 0 : i0 + 1;
+  const j0 = wrap(j, ny);
+  const up = j0 * nx;
+  const down = j0 + 1 === ny ? 0 : up + nx;
+  const low = mix(X[up + i0] * a + Y[up + i0] * b, X[up + i1] * (a - 1) + Y[up + i1] * b, p);
+  const high = mix(X[down + i0] * a + Y[down + i0] * (b - 1), X[down + i1] * (a - 1) + Y[down + i1] * (b - 1), p);
+  return 1.5 * mix(low, high, q);
 }
 function cloudy(u, v, nx, ny, octaves, s, keep = 0.5) {
   let sum = 0;
@@ -43,19 +75,25 @@ function cloudy(u, v, nx, ny, octaves, s, keep = 0.5) {
 /** Distance to the nearest and second nearest scattered points, and which cell won. */
 const cell = { near: 0, next: 0, id: 0 };
 function cells(u, v, n, m, s, wild = 1) {
-  const [x, y] = [u * n, v * m];
-  const [i, j] = [floor(x), floor(y)];
+  const x = u * n;
+  const y = v * m;
+  const i = floor(x);
+  const j = floor(y);
+  const g = gridFor(n, m, s, 1);
   let near = 9;
   let next = 9;
   let id = 0;
   for (let dj = -1; dj <= 1; dj++) {
     for (let di = -1; di <= 1; di++) {
-      const [ci, cj] = [wrap(i + di, n), wrap(j + dj, m)];
-      const px = i + di + 0.5 + (hash(ci, cj, s) - 0.5) * wild - x;
-      const py = j + dj + 0.5 + (hash(ci, cj, s + 91) - 0.5) * wild - y;
+      const k = wrap(j + dj, m) * n + wrap(i + di, n);
+      const px = i + di + 0.5 + g.x[k] * wild - x;
+      const py = j + dj + 0.5 + g.y[k] * wild - y;
       const d = px * px + py * py;
-      if (d < near) [next, near, id] = [near, d, hash(ci, cj, s + 7)];
-      else if (d < next) next = d;
+      if (d < near) {
+        next = near;
+        near = d;
+        id = g.id[k];
+      } else if (d < next) next = d;
     }
   }
   cell.near = sqrt(near);
@@ -334,6 +372,7 @@ export function growPattern(name, size = 512) {
       high[i] = min(1, max(0, out.h));
     }
   }
+  grids.fill(undefined); // they can take tens of megabytes
   const soft = blur(high, size, max(2, size >> 6));
   const slope = p.deep * size * 0.5;
   for (let y = 0; y < size; y++) {

@@ -96,9 +96,10 @@ const halton = (i, b) => {
 
 /**
  * @param {HTMLCanvasElement} canvas
- * @param {{ find: (name: string) => object, models?: Map, quality?: string }} options
+ * @param {{ find: (name: string) => object, models?: Map, quality?: string, patient?: boolean }} options patient: leave
+ *   out rain, glass and the like for the moment they take to get ready, instead of holding up the page
  */
-export function createRenderer(canvas, { find, models = new Map(), quality = 'medium' }) {
+export function createRenderer(canvas, { find, models = new Map(), quality = 'medium', patient = false }) {
   const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
   if (!gl) throw new Error('This browser has no WebGL 2, which 3D games need.');
   const wide = gl.getExtension('EXT_color_buffer_float');
@@ -116,12 +117,15 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
   let unitNext = 0;
   const extra = new Map();
   let vista = null; // endless land, when the game has some
-  function use(plain) {
+  // Getting a program ready can take a graphics driver seconds. Most can do it on the side, several at once, if
+  // nobody asks about the result too early, so programs are started long before they are used.
+  const aside = gl.getExtension('KHR_parallel_shader_compile');
+  function begin(plain) {
     const name = vista && NEAR_LAND.has(plain) ? `${plain} by land` : plain;
     let p = programs.get(name);
     if (!p) {
       let [v, f] = PROGRAMS[plain] ?? extra.get(plain);
-      if (name !== plain) f = f.replace('\n', '\n#define LAND 1\n');
+      f = f.replace('\n', `\n#define uTier ${level.tier}.0\n${name === plain ? '' : '#define LAND 1\n'}`);
       const id = gl.createProgram();
       for (const [type, text] of [[G.VERTEX_SHADER, v], [G.FRAGMENT_SHADER, f]]) {
         const s = gl.createShader(type);
@@ -131,17 +135,30 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
         gl.deleteShader(s);
       }
       gl.linkProgram(id);
+      programs.set(name, (p = { name, id, at: null }));
+    }
+    return p;
+  }
+  /** Starts a program, and says whether it can be used without waiting. */
+  function done(plain) {
+    const p = begin(plain);
+    return Boolean(p.at) || !aside || gl.isContextLost() || gl.getProgramParameter(p.id, aside.COMPLETION_STATUS_KHR);
+  }
+  const ready = (plain) => !patient || done(plain);
+  function use(plain) {
+    const p = begin(plain);
+    if (!p.at) {
+      const { id, name } = p;
       if (!gl.getProgramParameter(id, G.LINK_STATUS) && !gl.isContextLost()) {
         const logs = gl.getAttachedShaders(id).map((s) => gl.getShaderInfoLog(s)).join('');
         throw new Error(`the graphics program "${name}" did not build: ${logs || gl.getProgramInfoLog(id)}`);
       }
-      const at = new Map();
+      const at = (p.at = new Map());
       const n = gl.getProgramParameter(id, G.ACTIVE_UNIFORMS);
       for (let i = 0; i < n; i++) {
         const u = gl.getActiveUniform(id, i);
         at.set(u.name.replace('[0]', ''), { at: gl.getUniformLocation(id, u.name), type: u.type });
       }
-      programs.set(name, (p = { id, at }));
     }
     gl.useProgram(p.id);
     using = p;
@@ -294,6 +311,22 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
 
   const layers = new Map();
   let sheets = null;
+  let ungrown = []; // patterns that have a layer, but nothing on it yet
+  let putOff = false; // whether they may stay so for now
+  function growOne() {
+    const S = level.texture;
+    const name = ungrown.pop();
+    const p = growPattern(name, S);
+    for (const [t, data] of [[sheets.color, p.color], [sheets.detail, p.detail]]) {
+      holding(t, G.TEXTURE_2D_ARRAY);
+      gl.texSubImage3D(G.TEXTURE_2D_ARRAY, 0, 0, 0, layers.get(name), S, S, 1, G.RGBA, G.UNSIGNED_BYTE, new Uint8Array(data.buffer));
+    }
+    if (ungrown.length) return;
+    for (const t of [sheets.color, sheets.detail]) {
+      holding(t, G.TEXTURE_2D_ARRAY);
+      gl.generateMipmap(G.TEXTURE_2D_ARRAY);
+    }
+  }
   function patternLayer(name) {
     if (layers.has(name)) return layers.get(name);
     layers.set(name, layers.size);
@@ -303,13 +336,6 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
       sheets = null;
     }
     const S = level.texture;
-    const fill = (n, i) => {
-      const p = growPattern(n, S);
-      for (const [t, data] of [[sheets.color, p.color], [sheets.detail, p.detail]]) {
-        holding(t, G.TEXTURE_2D_ARRAY);
-        gl.texSubImage3D(G.TEXTURE_2D_ARRAY, 0, 0, 0, i, S, S, 1, G.RGBA, G.UNSIGNED_BYTE, new Uint8Array(data.buffer));
-      }
-    };
     if (!sheets) {
       const room = Math.max(8, Math.ceil(layers.size / 8) * 8);
       const o = { target: G.TEXTURE_2D_ARRAY, layers: room, wrap: G.REPEAT, levels: Math.log2(S) + 1 };
@@ -320,12 +346,9 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
           gl.texParameterf(G.TEXTURE_2D_ARRAY, sharp.TEXTURE_MAX_ANISOTROPY_EXT, level.tier ? 8 : 4);
         }
       }
-      for (const [n, i] of layers) fill(n, i);
-    } else fill(name, layers.get(name));
-    for (const t of [sheets.color, sheets.detail]) {
-      holding(t, G.TEXTURE_2D_ARRAY);
-      gl.generateMipmap(G.TEXTURE_2D_ARRAY);
-    }
+      ungrown = [...layers.keys()];
+    } else ungrown.push(name);
+    if (!putOff) while (ungrown.length) growOne();
     return layers.get(name);
   }
   const looks = new Map();
@@ -981,13 +1004,20 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
   let landBody = null;
   let grove = null; // what is scattered over the land
   let ground = [0, 0, 0]; // where the drawing's own zero is
-  function settle(scene, eye, aim) {
+  /** Finds the endless land of a scene, and gets it and what grows there ready to be drawn. */
+  function groundFor(scene) {
     landBody = scene.bodies.find((b) => b.shape.kind === 'landscape') ?? null;
     if (vista && vista.shape !== landBody?.shape) {
       vista.remove();
       grove?.remove();
       vista = grove = null;
     }
+    if (!landBody) return;
+    vista ??= createVista(gl, kit, landBody.shape, level.vista, surveyOf);
+    if (scene.scatter.length) grove ??= createScatter(gl, kit, landBody.shape, { tier: level.tier, linear });
+  }
+  function settle(scene, eye, aim) {
+    groundFor(scene);
     if (!landBody) {
       deep = DEEP;
       if (ground.some((v) => v)) rebased([-ground[0], -ground[1], -ground[2]]);
@@ -995,7 +1025,6 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
       return [scene, eye, aim];
     }
     deep = DEEP_LAND;
-    vista ??= createVista(gl, kit, landBody.shape, level.vista, surveyOf);
     const { position: p } = landBody;
     vista.rebase([eye[0] - p[0], 0, eye[2] - p[2]]);
     const next = [vista.base[0] + p[0], p[1], vista.base[1] + p[2]];
@@ -1013,11 +1042,48 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
     for (const m of was.values()) [m[3], m[7], m[11]] = [m[3] - by[0], m[7] - by[1], m[11] - by[2]];
     for (const p of [...puffs, ...flashes, ...(bolt ? [bolt] : [])]) p.at = sub(p.at, by);
   }
-  const kit = { define: (name, sources) => extra.set(name, sources), use, set, bind, texture, triangle, target, holding, mark: (n) => (n === undefined ? unitNext : (unitNext = n)) };
+  const kit = { define: (name, sources) => extra.set(name, sources), ready, use, set, bind, texture, triangle, target, holding, mark: (n) => (n === undefined ? unitNext : (unitNext = n)) };
+
+  let shown = null; // the land in the last picture, or 'none'
+  let gathered = false;
+  /**
+   * Starts getting ready everything that a scene is drawn with, side by side, and says whether render() can draw it now
+   * without holding up the page. Ask again a moment later when it can't.
+   */
+  function prepare(scene) {
+    if (gl.isContextLost()) return true;
+    groundFor(scene);
+    if (shown === (vista ?? 'none')) return true;
+    const lawn = grassPatch(scene);
+    const need = [
+      ...(vista ? [...vista.programs, ...(grove?.programs(scene.scatter) ?? []), 'land', 'landPrepass', 'surround', 'cloudShade'] : []),
+      ...(scene.water ? ['water'] : []), ...(lawn ? ['grass', 'grassPrepass'] : []), ...(scene.bodies.some((b) => b.material && find(b.material).clear > 0) ? ['glass'] : []),
+      'forward', 'prepass', 'shadow', 'dome', 'prefilter', 'sky', 'shade', 'shadeBlur', 'smooth', 'bloomDown', 'meter', 'bloomUp', ...(level.focus ? ['focus'] : []), 'develop',
+    ];
+    const waiting = need.filter((name) => !done(name));
+    for (const name of ['puffs', 'rain', 'bolt', 'glass', 'water']) begin(name); // these may turn up at any moment
+    // Meshes, and the patterns of every surface, one each time so that the page stays alive.
+    if (shown === null && !gathered) {
+      gathered = putOff = true;
+      gather({ ...scene, bodies: scene.bodies.filter((b) => b !== landBody) }, [0, 0, 0]);
+      was = new Map();
+      if (landBody) for (const name of landLooks()) if (name) look(name);
+      if (grove) patternLayer('rock');
+      if (scene.water) patternLayer('snow');
+      putOff = false;
+    }
+    if (ungrown.length) {
+      growOne();
+      return false;
+    }
+    return waiting.length === 0;
+  }
 
   function render(whole, { eye: eyeAt, target: aimAt }, seconds = 1 / 60) {
     if (gl.isContextLost()) return;
+    while (ungrown.length) growOne();
     const [scene, eye, aim] = settle(whole, eyeAt, aimAt);
+    shown = vista ?? 'none';
     const [cw, ch] = [canvas.width, canvas.height];
     const w = Math.max(16, Math.round(cw * scale));
     const h = Math.max(16, Math.round(ch * scale));
@@ -1055,7 +1121,6 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
     if (vista) {
       vista.update(eye, light.direction);
       vista.select(eye, sidesOf(steady));
-      if (scene.scatter.length && !grove) grove = createScatter(gl, kit, landBody.shape, { tier: level.tier, linear });
       reflectHills(eye, scene);
       grove?.update(scene.scatter, eye, vista.base, sidesOf(steady), landBody.extra.snowline, scene.water ? scene.water.level : -1e6, vista.shareSurveys);
     }
@@ -1162,7 +1227,8 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
         set('uFacing', [0, 0, 0]);
       });
     }
-    const lawn = grassPatch(scene);
+    let lawn = grassPatch(scene);
+    if (lawn && ![ready('grass'), ready('grassPrepass')].every(Boolean)) lawn = null;
     if (lawn) {
       gl.disable(G.CULL_FACE);
       use('grassPrepass');
@@ -1211,7 +1277,6 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
       set('uShadowSize', [...reach, deep]);
       set('uShadowTexel', 1 / shadows.size);
       set('uFrame', frame % 64);
-      set('uTier', level.tier);
       bind('uEnv', env);
       bind('uDiffuseSky', soft);
       set('uEnvLevels', ENV_LEVELS);
@@ -1285,7 +1350,7 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
       drawGrass();
       gl.enable(G.CULL_FACE);
     }
-    const glassy = groups.some((g) => g.mesh.parts.some((p) => isGlass(g, p)));
+    const glassy = groups.some((g) => g.mesh.parts.some((p) => isGlass(g, p))) && ready('glass');
     if (glassy || scene.water) {
       gl.bindFramebuffer(G.READ_FRAMEBUFFER, s.lightTo);
       gl.bindFramebuffer(G.DRAW_FRAMEBUFFER, s.behindTo);
@@ -1298,7 +1363,7 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
     }
     gl.enable(G.BLEND);
     gl.blendFunc(G.ONE, G.ZERO);
-    if (scene.water) drawWater(scene, lit, s);
+    if (scene.water && ready('water')) drawWater(scene, lit, s);
     if (glassy) {
       gl.depthMask(true);
       use('glass');
@@ -1313,9 +1378,9 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
       }, (g, part) => !g.cloth && isGlass(g, part));
       gl.depthMask(false);
     }
-    if (puffs.length) drawPuffs(scene, lit, eye, looking);
-    if (bolt && flash[0] + flash[1] > 0) drawBolt(view, eye, s);
-    if (scene.rain > 0.01 || scene.snow > 0.01) drawRain(scene, view, eye, S, sheltered, s);
+    if (puffs.length && ready('puffs')) drawPuffs(scene, lit, eye, looking);
+    if (bolt && flash[0] + flash[1] > 0 && ready('bolt')) drawBolt(view, eye, s);
+    if ((scene.rain > 0.01 || scene.snow > 0.01) && ready('rain')) drawRain(scene, view, eye, S, sheltered, s);
     gl.disable(G.BLEND);
     gl.disable(G.DEPTH_TEST);
     gl.disable(G.CULL_FACE);
@@ -1350,7 +1415,7 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
     bind('uFrom', from.t);
     bind('uBefore', meter[1 - ago]);
     set('uStep', 1 - Math.exp(-dt * 2.2));
-    set('uHasBefore', before ? 1 : 0);
+    set('uHasBefore', before && frame > 12 ? 1 : 0); // the first pictures aren't worth getting used to
     triangle();
     gl.enable(G.BLEND);
     gl.blendFunc(G.SRC_ALPHA, G.ONE_MINUS_SRC_ALPHA);
@@ -1413,10 +1478,10 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
     set('uTime', scene.time);
     set('uTimeBefore', before ? timeBefore : scene.time);
   }
+  const landLooks = () => [landBody.material, landBody.extra.steep, landBody.extra.high, landBody.shape.route && 'asphalt', landBody.shape.route && 'gravel'];
   function landUniforms(scene) {
-    const { shape, material, color, extra: more } = landBody;
-    const kinds = [material, more.steep, more.high, shape.route && 'asphalt', shape.route && 'gravel'];
-    const list = kinds.map((name) => (name ? look(name) : null));
+    const { shape, color, extra: more } = landBody;
+    const list = landLooks().map((name) => (name ? look(name) : null));
     vista.share();
     vista.shareSlopes();
     surfaces();
@@ -1527,6 +1592,7 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
   }
 
   return {
+    prepare,
     render,
     strike,
     burst,

@@ -412,8 +412,9 @@ layout(location = 0) out vec4 oNormal;
 layout(location = 1) out vec4 oMove;
 uniform vec4 uJitter;
 void main() {
-  Surface s = surface();
-  oNormal = vec4(s.normal, s.rough);
+  // Only reflections on screen need to know about bumps here, and the fast level has none.
+  if (uTier < 0.5) oNormal = vec4(normalize(gl_FrontFacing ? vNormal : -vNormal), 1.0);
+  else { Surface s = surface(); oNormal = vec4(s.normal, s.rough); }
   vec2 a = vNow.xy / vNow.w - uJitter.xy, b = vWas.xy / vWas.w - uJitter.zw;
   oMove = vec4((a - b) * 0.5, 0.0, 1.0);
 }`;
@@ -551,7 +552,8 @@ uniform sampler2DArray uShadowRaw;
 uniform sampler2DArrayShadow uShadow;
 uniform mat4 uShadowView[5];
 uniform vec4 uShadowSize; // metres across each cascade
-uniform float uShadowTexel, uTime, uFrame, uTier;
+uniform float uShadowTexel, uTime, uFrame;
+// uTier, the quality from 0 to 2, is written into the text by render.js, so drivers can leave out what a level never does.
 uniform sampler2D uEnv, uDiffuseSky, uShade, uDepth, uBefore, uNormals;
 uniform float uEnvLevels, uHasBefore, uExposure, uSkyHidden, uWaterLevel;
 uniform vec2 uScreen;
@@ -827,7 +829,7 @@ vec3 airBetween(vec3 color, vec3 p, vec3 eye, float jitter) {
   float c = dot(dir, uSunDir);
   float ph = 0.0796 * (1.0 - 0.36) / pow(1.36 - 1.2 * c, 1.5);
   float lit = 1.0;
-  if (uAir.w > 0.5 && far > 0.5) {
+  if (uTier > 0.5 && uAir.w > 0.5 && far > 0.5) {
     // Look for sunlight at points along the way, which makes visible shafts.
     lit = 0.0;
     float reach = min(far, 70.0);
@@ -920,8 +922,8 @@ layout(location = 0) out vec4 oNormal;
 layout(location = 1) out vec4 oMove;
 uniform vec4 uJitter;
 void main() {
-  Surface s = surface();
-  oNormal = vec4(s.normal, s.rough);
+  if (uTier < 0.5) oNormal = vec4(normalize(vec3(-textureLod(uLandB, vec3(vWorld.xz * uRing[vRing].x + uRing[vRing].yz, float(vRing)), 0.0).xy, 1.0).xzy), 1.0);
+  else { Surface s = surface(); oNormal = vec4(s.normal, s.rough); }
   vec2 a = vNow.xy / vNow.w - uJitter.xy, b = vWas.xy / vWas.w - uJitter.zw;
   oMove = vec4((a - b) * 0.5, 0.0, 1.0);
 }`;

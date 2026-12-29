@@ -1,6 +1,6 @@
 {
   "name": "koalistic",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Koalistic is a small programming language and engine for 2D and 3D games, with real materials, physics, light, sound and online play. It checks physical units, replays every run exactly, and sends bots to find bugs. Made for people and AI agents.",
   "type": "module",
   "main": "./src/index.js",

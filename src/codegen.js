@@ -196,7 +196,7 @@ let S, I, P, R, D, V, H, ME = 0;
 const C = Object.create(null);
 const COLUMNS = [${program.tables.map((t) => `{ ${t.columns.map((c) => `${text(c.v.value)}: ${['bool', 'color'].includes(c.type.k) ? text(c.type.k) : c.scale}`).join(', ')} }`).join(', ')}];
 ${program.consts.map((c) => `C${own(c.v.value)} = ${c.low ? `T[${text(c.v.value)}] ?? ` : ''}${expr(c.value)};`).join('\n')}
-${land?.code ? `const LAND = { surveys: ${text(land.surveys)}, text: [${land.consts.map((c) => `M.constant(${text(c)}, C${own(c)})`).join(', ')}].join("\\n") + ${text(`
+${land?.code ? `const LAND = { surveys: ${text(land.surveys)}, sites: ${text(land.sites)}, text: [${land.consts.map((c) => `M.constant(${text(c)}, C${own(c)})`).join(', ')}].join("\\n") + ${text(`
 ${land.code}`)} };` : ''}
 ${program.fns.map((f) => `function f$${f.v.value}(${f.params.map((x) => local(x.v.value)).join(', ')}) ${block(f.body)}`).join('\n')}
 return {
