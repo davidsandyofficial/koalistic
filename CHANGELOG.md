@@ -2,7 +2,7 @@
 
 ## 0.4.2 (2026-12-29)
 
-A quick start on every computer. On a seven-year-old Windows PC with built-in graphics, the first visit to a game with endless land went from minutes with a frozen page to under ten seconds with a live one.
+A quick start on every computer. On a Windows PC with older built-in graphics (Intel HD 630), the first visit to a game with endless land went from minutes with a frozen page to under ten seconds with a live one.
 
 - Fixed: games with endless land froze the page for minutes on Windows, the first time they were opened. The land is now written so that a driver gets it ready in seconds: all the noise that shapes it is worked out in one short loop, instead of being written out twenty times
 - Everything a game is drawn with is got ready side by side, while the page stays alive. The game waits until its first picture shows, and `playGame` gives back `ready` for taking your own loading screen away
