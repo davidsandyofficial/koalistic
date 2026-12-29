@@ -4,7 +4,7 @@
 // from the same few rules. It is also the yardstick the real-time renderer is measured against.
 
 import { layOf, makeMesh } from './mesh.js';
-import { originOf } from './scene.js';
+import { lensFor, originOf } from './scene.js';
 import { CLOUD_SKY, CLOUD_SUN, cloudAt, cloudLayer, cloudWind, gloom, mainLight, makeSky, puffAt, skyAt, stormOf, sunThrough, veil, warmth } from './sky.js';
 import { growPattern } from './textures.js';
 import { foamAt, seaAt, waveAt, whitecaps } from './water.js';
@@ -1307,13 +1307,17 @@ export function createTracer(scene, materials, view, { width, height, texture = 
   const { eye, target } = view;
   const ahead = unit([target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]]);
   if (abs(ahead[1]) > 0.9999) ahead[0] += 1e-3;
-  const right = unit(cross(ahead, [0, 1, 0]));
-  const top = cross(right, ahead);
+  const flat = unit(cross(ahead, [0, 1, 0]));
+  const upward = cross(flat, ahead);
+  const [lc, ls] = [Math.cos(scene.bank), Math.sin(scene.bank)];
+  const right = flat.map((v, i) => v * lc - upward[i] * ls);
+  const top = upward.map((v, i) => v * lc + flat[i] * ls);
   const aspect = width / height;
-  const half = 0.018 / scene.lens;
+  const long = lensFor(scene, aspect);
+  const half = 0.018 / long;
   const [hw, hh] = aspect >= 1 ? [half, half / aspect] : [half * max(0.62, aspect), (half * max(0.62, aspect)) / aspect];
   const sharpAt = scene.focus ?? sqrt((target[0] - eye[0]) ** 2 + (target[1] - eye[1]) ** 2 + (target[2] - eye[2]) ** 2);
-  const pupil = scene.lens / max(0.7, scene.aperture) / 2;
+  const pupil = long / max(0.7, scene.aperture) / 2;
 
   return {
     width,

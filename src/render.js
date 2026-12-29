@@ -4,7 +4,7 @@
 // glass and water, then smoothing over time, bloom, focus and film.
 
 import { layOf, makeMesh } from './mesh.js';
-import { originOf } from './scene.js';
+import { lensFor, originOf } from './scene.js';
 import { PROGRAMS } from './shaders.js';
 import { shapeKey } from './shapes.js';
 import { whitecaps } from './water.js';
@@ -39,11 +39,15 @@ const unit = (a) => {
   const l = Math.hypot(...a) || 1;
   return [a[0] / l, a[1] / l, a[2] / l];
 };
-export function lookAt(eye, target) {
+export function lookAt(eye, target, lean = 0) {
   let f = unit(sub(target, eye));
   if (Math.abs(f[1]) > 0.9999) f = unit([f[0] + 1e-3, f[1], f[2]]);
-  const r = unit(cross(f, [0, 1, 0]));
-  const u = cross(r, f);
+  let r = unit(cross(f, [0, 1, 0]));
+  let u = cross(r, f);
+  if (lean) {
+    const [c, s] = [Math.cos(lean), Math.sin(lean)];
+    [r, u] = [r.map((v, i) => v * c - u[i] * s), u.map((v, i) => v * c + r[i] * s)];
+  }
   return [r[0], u[0], -f[0], 0, r[1], u[1], -f[1], 0, r[2], u[2], -f[2], 0, -dot(r, eye), -dot(u, eye), dot(f, eye), 1];
 }
 /** A lens with no far limit: `lens` is the focal length for a full-frame camera, in metres. */
@@ -1029,13 +1033,14 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
     const past = !s.fresh && before !== null && Math.hypot(...sub(before.eye, eye)) < 6;
 
     // Camera.
-    const lens = lensMatrix(scene.lens, w / h);
+    const long = lensFor(scene, w / h);
+    const lens = lensMatrix(long, w / h);
     const k = (frame % 16) + 1;
     const jitter = [((halton(k, 2) - 0.5) * 2) / w, ((halton(k, 3) - 0.5) * 2) / h];
     const shaken = lens.slice();
     shaken[8] = -jitter[0];
     shaken[9] = -jitter[1];
-    const looking = lookAt(eye, aim);
+    const looking = lookAt(eye, aim, scene.bank);
     const view = times(shaken, looking);
     const steady = times(lens, looking);
     const back = inverse(view);
@@ -1352,9 +1357,9 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
     gl.disable(G.BLEND);
     let last = smooth;
     const far = scene.focus ?? Math.hypot(...sub(aim, eye));
-    const wideOpen = scene.lens / Math.max(0.7, scene.aperture);
+    const wideOpen = long / Math.max(0.7, scene.aperture);
     // How wide a point of light gets, in pixels: aperture x focal length / film width x picture width.
-    const spread = (wideOpen * scene.lens) / Math.max(0.05, far - scene.lens) / 0.036 * Math.max(w, h) * 0.5;
+    const spread = (wideOpen * long) / Math.max(0.05, far - long) / 0.036 * Math.max(w, h) * 0.5;
     const shutter = level.focus ? 0.5 : 0;
     if (level.focus && (spread > 0.7 || past)) {
       use('focus');

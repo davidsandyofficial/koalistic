@@ -67,5 +67,6 @@ function filesIn(tree) {
     for (const key of ['fields', 'value', 'args', 'a', 'b', 'cond', 'layers', 'body', 'then', 'other', 'call', 'index', 'target']) look(e[key]);
   };
   for (const part of [tree.fns.map((f) => f.body), tree.entities, tree.sounds, tree.view, tree.fns]) look(part);
+  for (const t of tree.tables) found.add(t.file);
   return [...found];
 }

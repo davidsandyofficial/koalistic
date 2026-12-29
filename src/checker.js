@@ -22,7 +22,7 @@ const describe = (t) => {
   if (t.k === 'num') return formatDim(t.dim);
   if (isVec(t)) return isPlain(t.dim) ? `a ${t.k} of plain numbers` : `a ${t.k} in ${formatDim(t.dim)}`;
   return {
-    bool: 'true or false', string: 'text', nothing: 'nothing', entity: `a whole ${t.name}`, color: 'a color', rot: 'a rotation', enum: `a ${t.name}`,
+    bool: 'true or false', string: 'text', nothing: 'nothing', entity: `a whole ${t.name}`, color: 'a color', rot: 'a rotation', enum: `a ${t.name}`, row: `a whole row of ${t.name}`,
     shape: 'a shape', material: 'a material', sound: 'a sound', joint: 'a joint', world: 'the world', group: `every ${t.name}`,
     body: 'a body', 'body|group': 'a body or a group of bodies', 'body|world': 'a body or world', 'body|point': 'a body or a point', text: 'text in quotes', fn: 'a function', angle: 'an angle',
   }[t.k] ?? 'something unknown';
@@ -95,6 +95,7 @@ export function check(program, source, forcedMode) {
   const fns = new Map();
   const calls = new Map();
   const enums = new Map();
+  const tables = new Map();
   const materials = new Map();
   const sounds = new Map();
   const joints = new Map();
@@ -162,6 +163,17 @@ export function check(program, source, forcedMode) {
     e.values.forEach((v, i) => {
       if (e.values.findIndex((x) => x.value === v.value) !== i) error('K102', `"${v.value}" is in ${e.v.value} twice`, 'remove one', v);
     });
+  }
+  for (const t of program.tables) {
+    declare(t.v, 'table');
+    const columns = new Map();
+    for (const c of t.columns) {
+      if (columns.has(c.v.value) || c.v.value === 'size') error('K102', `"${c.v.value}" ${c.v.value === 'size' ? 'is how many rows a table has' : 'is in this table twice'}`, 'pick another name', c.v);
+      c.type = resolve(c.type);
+      if (!['num', 'enum', 'bool', 'color', 'unknown'].includes(c.type.k)) error('K202', `a column can't hold ${describe(c.type)}`, 'use a unit, num, bool, color or the name of an enum', c.v);
+      columns.set(c.v.value, c.type);
+    }
+    tables.set(t.v.value, { file: t.file, columns });
   }
   for (const m of program.materials) {
     declare(m.v, 'material');
@@ -585,6 +597,7 @@ export function check(program, source, forcedMode) {
   }
 
   function entityType(v, ctx) {
+    if (tables.has(v.value)) return { k: 'row', name: v.value };
     if (!ctx.entities) return notHere(v, 'an entity', ctx);
     if (ctx.fn) reads.set(ctx.fn.v.value, true);
     if (joints.has(v.value)) return { k: 'joint', name: v.value };
@@ -627,6 +640,10 @@ export function check(program, source, forcedMode) {
     }
     if (enums.has(name)) {
       error('K202', `${name} is a list of names, not one value`, `pick one, such as ${name}.${enums.get(name)[0] ?? 'First'}`, e);
+      return UNKNOWN;
+    }
+    if (tables.has(name)) {
+      error('K202', `${name} is a table, not one value`, `pick a row and a column: ${name}[0].${[...tables.get(name).columns.keys()][0]}`, e);
       return UNKNOWN;
     }
     if (joints.has(name) || entities.has(name) || program.entities.some((x) => x.v.value === name)) {
@@ -678,7 +695,17 @@ export function check(program, source, forcedMode) {
       if (got.k === 'unknown') return UNKNOWN;
       if (got.k === 'bool') return buttonPart(e, at, null, inputs.get(e.a.name).index);
     }
+    if (e.a.kind === 'name' && tables.has(e.a.name) && e.field === 'size' && !ctx.locals.has(e.a.name)) {
+      e.ref = { in: 'rows', table: e.a.name };
+      return num();
+    }
     const t = infer(e.a, ctx);
+    if (t.k === 'row') {
+      const { columns } = tables.get(t.name);
+      if (!columns.has(e.field)) return unknown(at, e.field, [...columns.keys()], `any column in ${t.name}`);
+      e.ref = { in: 'row' };
+      return columns.get(e.field);
+    }
     if (e.a.ref?.in === 'playerInput' && t.k === 'bool') return buttonPart(e, at, e.a.a, e.a.ref.index);
     if (t.k === 'joint') {
       if (e.field === 'index') return (e.ref = { in: 'number' }), num();

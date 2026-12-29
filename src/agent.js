@@ -12,6 +12,7 @@ import { addSurvey, landFrom, splitLand } from './land.js';
 import { encodePng } from './png.js';
 import { missingMoves } from './scene.js';
 import { RATE, describeSound, renderMusic, renderSound, strike, wav } from './synth.js';
+import { addTable } from './tables.js';
 import { materialFinder } from './world.js';
 
 export class Refusal extends Error {}
@@ -22,10 +23,11 @@ export function open(source, { folder = '.', ship = false, tuned } = {}) {
   const result = compile(source, { ...(ship ? { mode: 'ship' } : {}), tuned });
   const models = new Map();
   if (result.program) {
-    for (const f of result.program.files.filter((n) => /\.(glb|land)$/i.test(n))) {
+    for (const f of result.program.files.filter((n) => /\.(glb|land|csv)$/i.test(n))) {
       const path = join(folder, f);
       if (!existsSync(path)) throw new Refusal(`the game uses ${f}, but there is no such file in ${folder}`);
-      if (/\.glb$/i.test(f)) models.set(f, readModel(readFileSync(path)));
+      if (/\.csv$/i.test(f)) addTable(f, readFileSync(path, 'utf8'));
+      else if (/\.glb$/i.test(f)) models.set(f, readModel(readFileSync(path)));
       else {
         const { head, body } = splitLand(readFileSync(path));
         addSurvey(f, landFrom(head, inflateSync(body)));

@@ -28,8 +28,8 @@ export function generate(program, players = 1, land = null) {
       case 'bool': return String(e.value);
       case 'string': return text(e.value);
       case 'name': return name(e);
-      case 'index': return `S${own(e.entity.name)}[${e.index}]`;
-      case 'pick': return `W.at(S${own(e.entity.name)}, ${expr(e.index)}, ${text(e.entity.name)})`;
+      case 'index': return tables.has(e.entity.name) && e.type.k === 'row' ? row(e.entity.name, e.index) : `S${own(e.entity.name)}[${e.index}]`;
+      case 'pick': return tables.has(e.entity.name) && e.type.k === 'row' ? row(e.entity.name, expr(e.index)) : `W.at(S${own(e.entity.name)}, ${expr(e.index)}, ${text(e.entity.name)})`;
       case 'field': return field(e);
       case 'call': return call(e);
       case 'unary': {
@@ -53,8 +53,12 @@ export function generate(program, players = 1, land = null) {
     }
   };
 
+  const tables = new Map(program.tables.map((t, i) => [t.v.value, { i, file: text(t.file) }]));
+  const row = (name, index) => `M.rowOf(${tables.get(name).file}, COLUMNS[${tables.get(name).i}], ${index})`;
   function field(e) {
     const { ref } = e;
+    if (ref.in === 'row') return `${expr(e.a)}.${e.field}`;
+    if (ref.in === 'rows') return `M.tableOf(${tables.get(ref.table).file}, COLUMNS[${tables.get(ref.table).i}]).length`;
     if (ref.in === 'enum') return `(${ref.value})`;
     if (ref.in === 'pressed' || ref.in === 'released') {
       const who = ref.of ? `${expr(ref.of)}.i` : '0';
@@ -190,6 +194,7 @@ export function generate(program, players = 1, land = null) {
   return `"use strict";
 let S, I, P, R, D, V, H, ME = 0;
 const C = Object.create(null);
+const COLUMNS = [${program.tables.map((t) => `{ ${t.columns.map((c) => `${text(c.v.value)}: ${['bool', 'color'].includes(c.type.k) ? text(c.type.k) : c.scale}`).join(', ')} }`).join(', ')}];
 ${program.consts.map((c) => `C${own(c.v.value)} = ${c.low ? `T[${text(c.v.value)}] ?? ` : ''}${expr(c.value)};`).join('\n')}
 ${land?.code ? `const LAND = { surveys: ${text(land.surveys)}, text: [${land.consts.map((c) => `M.constant(${text(c)}, C${own(c)})`).join(', ')}].join("\\n") + ${text(`
 ${land.code}`)} };` : ''}
@@ -205,13 +210,14 @@ return {
   materials: { ${program.materials.map((m) => `${text(m.v.value)}: ${table(m.fields)}`).join(', ')} },
   tunes: [${program.consts.filter((c) => c.low).map((c) => `{ name: ${text(c.v.value)}, value: C${own(c.v.value)}, low: ${expr(c.low)}, high: ${expr(c.high)}, line: ${c.value.line}, col: ${c.value.col}, len: ${c.value.len}, scale: ${c.value.kind === 'number' && c.value.unit ? c.value.value / Number(c.value.text.replaceAll('_', '')) || 1 : 1}, unit: ${text(c.value.unit ?? '')} }`).join(', ')}],
   matches: [${program.matches.map((m) => `{ file: ${text(m.file)}, columns: { ${m.columns.map((c) => `${text(c.v.value)}: ${test(c.value)}`).join(', ')} } }`).join(', ')}],
-  init(R_) {
+  init(R_, kept) {
     R = R_;
     S = Object.create(null);
     S.t = 0;
     S.dt = 1 / ${rate};
     S.events = [];
     ${program.state.map((f) => `S${own(f.v.value)} = ${expr(f.value)};`).join('\n    ')}
+    kept?.(S);
     ${program.entities.map(makeEntity).join('\n    ')}
     return S;
   },

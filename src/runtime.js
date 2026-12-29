@@ -98,11 +98,13 @@ const bytes = new DataView(new ArrayBuffer(8));
 export function createSim(program, { seed = 1, kept = null, models } = {}) {
   const next = randomizer(seed);
   const held = unpack(program, []);
-  const state = program.init((lo, hi) => lo + (hi - lo) * next());
-  for (const name of program.keep) {
-    const [now, was] = [state[`$${name}`], kept?.[name]];
-    if (typeof was === typeof now && (typeof was !== 'number' || Number.isFinite(was)) && (!Array.isArray(now) || (Array.isArray(was) && was.length === now.length))) state[`$${name}`] = was;
-  }
+  // What was kept is put back before bodies are made, so that they can depend on it.
+  const state = program.init((lo, hi) => lo + (hi - lo) * next(), (s) => {
+    for (const name of program.keep) {
+      const [now, was] = [s[`$${name}`], kept?.[name]];
+      if (typeof was === typeof now && (typeof was !== 'number' || Number.isFinite(was)) && (!Array.isArray(now) || (Array.isArray(was) && was.length === now.length))) s[`$${name}`] = was;
+    }
+  });
   setUp(state, program, models);
   return makeSim(program, next, state, held, held, seed);
 }

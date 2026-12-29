@@ -10,6 +10,7 @@ import { addSurvey, readLand } from './land.js';
 import { createRenderer, qualityNames } from './render.js';
 import { createSim, explain, packFrame } from './runtime.js';
 import { missingMoves } from './scene.js';
+import { addTable } from './tables.js';
 import { materialFinder } from './world.js';
 
 const STYLE = `
@@ -18,6 +19,7 @@ const STYLE = `
 .koala canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .koala :focus-visible { outline: 3px solid #ffd166; outline-offset: 2px; }
 .koala [hidden] { display: none !important; }
+.k-bare > .k-words, .k-bare > .k-top, .k-bare > .k-pad, .k-bare > .k-keys { display: none !important; }
 .k-words { position: absolute; inset: 0; pointer-events: none; padding: max(12px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); text-shadow: 0 1px 2px rgb(0 0 0 / .75), 0 0 14px rgb(0 0 0 / .45); }
 .k-stats { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; max-width: 62%; }
 .k-stat { display: flex; gap: 8px; align-items: baseline; }
@@ -118,13 +120,13 @@ const keyName = (code = '') => ({ Space: 'space', ShiftLeft: 'shift', ArrowLeft:
  * @param {{ models?: Map, loadFile?: Function, connect?: Function, seed?: number, quality?: string, quiet?: boolean, links?: { text: string, href: string }[] }} [options]
  *   `connect` opens a room for online play, see room.js; `links` go in the pause menu
  */
-export function playGame(home, program, { models, loadFile, connect, seed, quality, quiet = false, links = [] } = {}) {
+export function playGame(home, program, { models, loadFile, connect, seed, quality, quiet = false, links = [], bare = false, start = null, inputs = null, ticked = null } = {}) {
   const solid = program.bodyGroups.length > 0 || program.view !== null;
   const touch = matchMedia('(pointer: coarse)').matches;
   const store = `koalistic/${program.name}`;
   const settings = { sound: true, quality: 'auto', ...memory.read(`${store}/settings`) };
   if (quiet) settings.sound = false;
-  const root = el('div', { className: touch ? 'koala' : 'koala k-desk', tabIndex: 0, ariaLabel: program.name });
+  const root = el('div', { className: `koala${touch ? '' : ' k-desk'}${bare ? ' k-bare' : ''}`, tabIndex: 0, ariaLabel: program.name });
   if (!document.getElementById('koala-style')) document.head.append(el('style', { id: 'koala-style', textContent: STYLE }));
   let canvas = el('canvas', { role: 'img', ariaLabel: `${program.name}, the game` });
   const words = el('div', { className: 'k-words' });
@@ -302,7 +304,8 @@ export function playGame(home, program, { models, loadFile, connect, seed, quali
   const onKey = (on) => (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('input, textarea, select')) return;
     if (!root.isConnected || (document.activeElement !== document.body && !root.contains(document.activeElement))) return;
-    if (on && e.code === 'Escape') return void menu();
+    if (on && e.code === 'Escape' && !bare) return void menu();
+    if (inputs) return;
     const used = [...plan.values()].some((c) => c.includes(e.code)) || (stickNames.length && /^(Arrow|Key[WASD])/.test(e.code));
     if (!used || !sheet.hidden) return;
     e.preventDefault();
@@ -390,14 +393,16 @@ export function playGame(home, program, { models, loadFile, connect, seed, quali
     if (solid && !renderer) openRenderer(pickQuality());
     if (solid) for (const note of missingMoves(sim.scene(me), models)) console.warn(`Koalistic: ${note}`);
   }
-  const fresh = () => createSim(program, { seed: seed ?? (Date.now() % 1e9), kept: memory.read(`${store}/kept`), models });
-  function restart() {
+  let given = start; // values for `keep`, from the page the game is part of
+  const fresh = () => createSim(program, { seed: seed ?? (Date.now() % 1e9), kept: { ...memory.read(`${store}/kept`), ...given }, models });
+  function restart(values = given) {
     if (match) return;
+    given = values;
     begin(fresh());
   }
   let saved = '';
   function remember() {
-    if (!program.keep.length || match) return;
+    if (!program.keep.length || match || bare) return; // a page that starts the game its own way also does the remembering
     const text = JSON.stringify(sim.kept());
     if (text === saved) return;
     saved = text;
@@ -506,15 +511,16 @@ export function playGame(home, program, { models, loadFile, connect, seed, quali
     if (watch) watch(dt);
     else if (running) {
       owed = Math.min(owed + dt, match ? 0.25 : 0.1);
-      const inputs = readInputs();
+      const held = inputs ? inputs() : readInputs();
       let used = false;
       while (owed >= tick) {
-        if (!oneTick(used ? { ...inputs, ...(turnName ? { [turnName]: [0, 0] } : {}) } : inputs)) {
+        if (!oneTick(used ? { ...held, ...(turnName ? { [turnName]: [0, 0] } : {}) } : held)) {
           owed = 0;
           break;
         }
         owed -= tick;
         used = true;
+        ticked?.(sim);
         if (solid) [before, now] = [now, sim.scene(me)];
       }
       if (used) usedInputs();
@@ -619,11 +625,19 @@ export function playGame(home, program, { models, loadFile, connect, seed, quali
     const named = el('input', { type: 'checkbox', checked: true });
     open(el('h2', { textContent: 'Make a film' }), longLine, shapeLine, el('label', {}, 'Show the name of the game', named), button('Make it', () => shoot(Number(long.value), shape.value, named.checked), true), button('Back', () => (close(), menu())));
   }
-  async function shoot(seconds, shape, named) {
+  /** Films the last seconds. Gives null when stopped. */
+  function filmed({ seconds = 10, shape = 'wide', title = '', progress, quit = () => false, ...more } = {}) {
     const want = Math.round(Math.min(seconds, tape.reduce((s, t) => s + t.frames.length, 0) / program.rate) * program.rate);
+    if (!(want > 0)) throw new Error('There is nothing to film yet. Play for a few seconds first');
     let first = tape.length - 1;
     for (let have = tape[first].frames.length; have < want + program.rate * 2 && first > 0;) have += tape[--first].frames.length;
     const frames = tape.slice(first).flatMap((t) => t.frames);
+    return makeFilm(program, {
+      sim: tape[first].from.fork(), frames, before: frames.length - want, songs: tape[first].songs, models, find, loadFile, orbit: { ...orbit }, me,
+      ...plansFor(shape), quality: touch ? 'medium' : 'high', title, progress, stopped: () => quit() || stopped, ...more,
+    });
+  }
+  async function shoot(seconds, shape, named) {
     let quit = false;
     filming = true;
     sheet.dataset.stay = '1';
@@ -636,15 +650,10 @@ export function playGame(home, program, { models, loadFile, connect, seed, quali
     };
     open(el('h2', { textContent: 'Making your film' }), bar, status, button('Stop', () => (quit = true)));
     try {
-      const film = await makeFilm(program, {
-        sim: tape[first].from.fork(), frames, before: frames.length - want, songs: tape[first].songs, models, find, loadFile, orbit: { ...orbit }, me,
-        ...plansFor(shape), quality: touch ? 'medium' : 'high', title: named ? program.name : '',
-        progress(share, words) {
-          bar.value = share;
-          status.textContent = words;
-        },
-        stopped: () => quit || stopped,
-      });
+      const film = await filmed({ seconds, shape, title: named ? program.name : '', quit: () => quit, progress(share, words) {
+        bar.value = share;
+        status.textContent = words;
+      } });
       if (!film) return done();
       const file = new File([film.bytes], `${program.name}.mp4`, { type: 'video/mp4' });
       const url = URL.createObjectURL(file);
@@ -736,7 +745,26 @@ export function playGame(home, program, { models, loadFile, connect, seed, quali
 
   return {
     root,
+    /** Starts again, with other values for `keep` if you give some. */
     restart,
+    canFilm: canFilm(),
+    /** Films the last seconds of play: { seconds, shape: 'wide' | 'tall' | 'square', title, progress(share, words), quit() }. */
+    async film(options) {
+      filming = true;
+      try {
+        return await filmed(options);
+      } finally {
+        filming = false;
+        last = 0;
+      }
+    },
+    get sound() {
+      return audio.on;
+    },
+    set sound(v) {
+      settings.sound = audio.on = v;
+      if (v) audio.start();
+    },
     get sim() {
       return sim;
     },
@@ -782,6 +810,7 @@ export async function loadFiles(program, get) {
   await Promise.all(program.files.map(async (f) => {
     if (/\.glb$/i.test(f)) models.set(f, await decodePictures(readModel(await get(f))));
     if (/\.land$/i.test(f)) addSurvey(f, await readLand(await get(f)));
+    if (/\.csv$/i.test(f)) addTable(f, new TextDecoder().decode(await get(f)));
   }));
   return models;
 }

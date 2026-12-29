@@ -13,7 +13,7 @@ const PRECEDENCE = [
 ];
 const LONGEST_CHAIN = 400;
 // Words that start a section but are free to use as names everywhere else.
-const SECTIONS = new Set(['players', 'enum', 'keep', 'material', 'world', 'body', 'joint', 'cloth', 'sound', 'music', 'tune', 'view', 'hud', 'match']);
+const SECTIONS = new Set(['players', 'enum', 'keep', 'material', 'world', 'body', 'joint', 'cloth', 'sound', 'music', 'tune', 'view', 'hud', 'match', 'table']);
 const ALIAS = { '||': 'or', '&&': 'and' };
 
 export function parse(source) {
@@ -119,6 +119,7 @@ export function parse(source) {
     return { k: 'num', dim: unitType() };
   }
 
+  let unitScale = 1; // of the last unit read as a type: numbers in a table are in the unit it names
   function unitType() {
     const start = peek();
     let text = String(next().value);
@@ -137,6 +138,7 @@ export function parse(source) {
     }
     const unit = parseUnit(text);
     if (!unit) fail(`"${text}" is not a unit I know`, 'try m, m/s, m/s^2, kg, N, s, px, num or bool', start);
+    unitScale = unit.scale;
     return unit.dim;
   }
 
@@ -367,7 +369,7 @@ export function parse(source) {
     name: 'Untitled', mode: 'sketch', modeAt: null, rate: null, inputs: [], consts: [], state: [],
     entities: [], fns: [], tick: null, draw: null, rules: [], goals: [], playtests: [], explore: [],
     players: null, enums: [], keep: [], materials: [], world: null, joints: [], cloths: [], sounds: [], music: [],
-    tunes: [], view: null, hud: null, matches: [], problems: [],
+    tunes: [], view: null, hud: null, matches: [], tables: [], problems: [],
   };
   const count = (what, example) => {
     if (!is('[')) return null;
@@ -468,6 +470,17 @@ export function parse(source) {
         expect('=', 'write: height = Ball.position.y');
         return { v, value: expression() };
       }) });
+    } else if (item === 'table') {
+      const v = name('a name for this table');
+      expect('=', 'write: table Step = "steps.csv" { x: m; kind: num }');
+      const file = string('the name of a .csv file');
+      program.tables.push({ v, file, at: t, columns: block(() => {
+        const column = name('a column name');
+        expect(':', `say what ${column.value} is measured in, such as ${column.value}: m`);
+        const unit = peek();
+        unitScale = 1;
+        return { v: column, type: type(), scale: unitScale, at: unit };
+      }) });
     } else if (item === 'fn') {
       const v = name('a function name');
       const params = wrap('(', ')', () => commaList(')', () => {
@@ -487,7 +500,7 @@ export function parse(source) {
     } else if (item === 'playtest') program.playtests.push({ label: string('a name for this playtest'), steps: block(step), at: t });
     else if (item === 'explore') program.explore.push(...block(option));
     else {
-      fail(`${show(t)} cannot start a section`, 'a file is made of game, rate, players, input, const, tune, enum, state, keep, entity, material, world, body, joint, cloth, sound, music, fn, tick, view, hud, draw, always, goal, playtest, match and explore', t);
+      fail(`${show(t)} cannot start a section`, 'a file is made of game, rate, players, input, const, tune, enum, state, keep, entity, material, world, body, joint, cloth, sound, music, fn, tick, view, hud, draw, always, goal, playtest, match, table and explore', t);
     }
     endOfItem();
     if (is('}')) fail('there is an extra }', 'remove it');

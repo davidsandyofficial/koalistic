@@ -12,7 +12,7 @@ const HUB = 0.62; // share of a wheel that is rim
 /** Everything there is to draw, as plain objects in metres. y is up and north is -z. */
 export function readScene(program, state, held, before, me = 0) {
   const scene = {
-    camera: null, lens: 0.035, aperture: 8, focus: null, exposure: 0,
+    camera: null, bank: 0, lens: 0.035, tall: null, aperture: 8, focus: null, exposure: 0,
     sun: { height: 0.75, bearing: 2.4 }, haze: 1.5, clouds: 0.25, fog: null,
     lamps: [], pieces: [], poses: [], tags: [], smoke: [], fire: [], sparks: [], spray: [], hear: [], bodies: [], cloths: [], scatter: [], water: null, wind: [0, 0, 0], rain: 0, snow: 0,
     time: state.t / program.rate,
@@ -45,7 +45,8 @@ export function readScene(program, state, held, before, me = 0) {
       camera: (eye, target) => { scene.camera = { kind: 'look', eye, target }; },
       chase: (o, behind, above) => { scene.camera = { kind: 'chase', body: o.b, position: o.$position, facing: o.$facing, velocity: o.$velocity, behind, above }; },
       orbit: (centre, distance) => { scene.camera = { kind: 'orbit', centre, distance }; },
-      lens: put('lens'), aperture: put('aperture'), focus: put('focus'), exposure: put('exposure'),
+      lens: (wide, tall = null) => Object.assign(scene, { lens: wide, tall }),
+      bank: put('bank'), aperture: put('aperture'), focus: put('focus'), exposure: put('exposure'),
       haze: put('haze'), clouds: put('clouds'), fog: put('fog'),
       sun: (height, bearing) => { scene.sun = { height, bearing }; },
       lamp: list('lamps', (at, power, warmth = 2700) => ({ at, power, warmth })),
@@ -100,6 +101,9 @@ export function missingMoves(scene, models) {
   }
   return [...notes];
 }
+
+/** The focal length to use for a picture of this shape: some games have a second one for upright phones. */
+export const lensFor = (scene, aspect) => (aspect < 1 && scene.tall ? scene.tall : scene.lens);
 
 /** Where a camera should stand for a scene, before any smoothing by the player. */
 export function cameraOf(scene, orbit = { turn: 0.6, tilt: 0.35 }) {

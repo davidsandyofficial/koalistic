@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyEdits, compile, createSim, explore, loadSim, replay, runPlaytests } from '../src/index.js';
+import { lensFor } from '../src/scene.js';
 
 const build = (source, options) => {
   const { ok, diagnostics, program } = compile(source, options);
@@ -229,4 +230,14 @@ tick { k = bend(4 m); spin = turning(vec3(0, 3 1/s, 4 1/s)) }
   sim.step({});
   assert.equal(sim.state.$k, 0.25);
   assert.equal(sim.state.$spin, 5);
+});
+
+test('a camera can lean, and have another lens for upright pictures', () => {
+  const { program, diagnostics } = compile('game "Lean" sketch\nview { camera(vec3(0 m, 1 m, 5 m), vec3(0 m, 1 m, 0 m)); bank(0.1 rad); lens(20 mm, 44 mm) }');
+  assert.deepEqual(diagnostics, []);
+  const scene = createSim(program).scene();
+  assert.equal(scene.bank, 0.1);
+  assert.equal(lensFor(scene, 16 / 9), 0.02);
+  assert.equal(lensFor(scene, 9 / 16), 0.044);
+  assert.equal(lensFor({ ...scene, tall: null }, 9 / 16), 0.02);
 });

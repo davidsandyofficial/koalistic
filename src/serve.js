@@ -130,7 +130,7 @@ export function serve(file, { port = 8000, host = '0.0.0.0', film = null } = {})
       const found = inside(SRC, path.slice(5));
       if (found) return send('text/javascript; charset=utf-8', readFileSync(found));
     }
-    if (path.startsWith('/files/') && /\.(glb|land|mp3|wav|ogg|m4a)$/i.test(path)) {
+    if (path.startsWith('/files/') && /\.(glb|land|csv|mp3|wav|ogg|m4a)$/i.test(path)) {
       const found = inside(folder, path.slice(7));
       if (found) return send(typeOf(found), readFileSync(found));
     }
@@ -139,7 +139,7 @@ export function serve(file, { port = 8000, host = '0.0.0.0', film = null } = {})
   const rooms = addRooms(server);
   let soon = null;
   const watcher = watch(folder, (_, name) => {
-    if (name && name !== basename(file) && !/\.(glb|land|mp3|wav|ogg|m4a)$/i.test(name)) return;
+    if (name && name !== basename(file) && !/\.(glb|land|csv|mp3|wav|ogg|m4a)$/i.test(name)) return;
     clearTimeout(soon);
     soon = setTimeout(() => waiting.forEach((r) => r.write('data: changed\n\n')), 120);
   });

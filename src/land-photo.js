@@ -4,6 +4,7 @@
 
 import { hash2, landHeight, toRoad } from './land.js';
 import { noise } from './maths.js';
+import { lensFor } from './scene.js';
 import { PLANTS, PLANT_STRIDE, leafPicture } from './plants.js';
 
 const { floor, hypot, max, min, abs, ceil } = Math;
@@ -32,7 +33,7 @@ export function bakeLand(scene, view, aspect) {
   const flat = hypot(...way);
   const steep = flat < 0.35 * abs(target[1] - eye[1]);
   const ahead = [way[0] / (flat || 1), way[1] / (flat || 1)];
-  const open = Math.atan((0.018 / scene.lens) * (aspect >= 1 ? 1 : max(0.62, aspect))) + 0.12;
+  const open = Math.atan((0.018 / lensFor(scene, aspect)) * (aspect >= 1 ? 1 : max(0.62, aspect))) + 0.12;
   const seen = (x, z, r) => {
     const [dx, dz] = [x - ex + ahead[0] * 3, z - ez + ahead[1] * 3];
     const d = hypot(dx, dz);
