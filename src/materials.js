@@ -22,7 +22,7 @@ const table = {
   iron: { density: 7870, friction: 0.6, bounce: 0.6, stiff: 120e9, squash: 0.26, loss: 0.003, roll: 0.001, color: '#8f8a85', metal: true, rough: 0.55, pattern: 'cast', grain: 0.3 },
   rust: { density: 7000, friction: 0.7, bounce: 0.35, stiff: 100e9, squash: 0.27, loss: 0.02, roll: 0.004, color: '#7a3f22', rough: 0.85, pattern: 'rust', grain: 0.6 },
   aluminium: { density: 2700, friction: 0.5, bounce: 0.65, stiff: 69e9, squash: 0.33, loss: 0.0006, roll: 0.001, color: '#e9eaeb', metal: true, rough: 0.3, pattern: 'brushed', grain: 0.25 },
-  copper: { density: 8960, friction: 0.5, bounce: 0.55, stiff: 117e9, squash: 0.34, loss: 0.002, roll: 0.001, color: '#f7bca3', metal: true, rough: 0.25, pattern: 'cast', grain: 0.4 },
+  copper: { density: 8960, friction: 0.5, bounce: 0.55, stiff: 117e9, squash: 0.34, loss: 0.002, roll: 0.001, color: '#f0a98c', metal: true, rough: 0.24, pattern: 'polished', grain: 0.4 },
   brass: { density: 8500, friction: 0.45, bounce: 0.6, stiff: 100e9, squash: 0.34, loss: 0.0008, roll: 0.001, color: '#e6c56e', metal: true, rough: 0.2, pattern: 'polished', grain: 0.4 },
   gold: { density: 19300, friction: 0.45, bounce: 0.4, stiff: 79e9, squash: 0.42, loss: 0.002, roll: 0.001, color: '#ffd891', metal: true, rough: 0.16, pattern: 'polished', grain: 0.4 },
   silver: { density: 10490, friction: 0.45, bounce: 0.5, stiff: 83e9, squash: 0.37, loss: 0.001, roll: 0.001, color: '#fbf9f4', metal: true, rough: 0.14, pattern: 'polished', grain: 0.4 },
@@ -37,7 +37,7 @@ const table = {
   paper: { density: 800, friction: 0.45, bounce: 0.2, stiff: 3e9, squash: 0.3, loss: 0.08, roll: 0.01, color: '#ece7db', rough: 0.95, pattern: 'paper', grain: 0.3 },
 
   concrete: { density: 2400, friction: 0.75, bounce: 0.6, stiff: 30e9, squash: 0.2, loss: 0.01, roll: 0.006, color: '#9b9993', rough: 0.88, pattern: 'concrete', grain: 2 },
-  brick: { density: 1920, friction: 0.65, bounce: 0.5, stiff: 15e9, squash: 0.2, loss: 0.012, roll: 0.01, color: '#8e4a35', rough: 0.9, pattern: 'brick', grain: 0.92 },
+  brick: { density: 1920, friction: 0.65, bounce: 0.5, stiff: 15e9, squash: 0.2, loss: 0.012, roll: 0.01, color: '#84503f', rough: 0.9, pattern: 'brick', grain: 0.92 },
   asphalt: { density: 2350, friction: 0.85, bounce: 0.45, stiff: 3e9, squash: 0.35, loss: 0.05, roll: 0.008, color: '#3b3b3c', rough: 0.92, pattern: 'asphalt', grain: 0.8 },
   granite: { density: 2700, friction: 0.6, bounce: 0.65, stiff: 60e9, squash: 0.25, loss: 0.005, roll: 0.003, color: '#8b8580', rough: 0.45, pattern: 'granite', grain: 0.5 },
   marble: { density: 2710, friction: 0.45, bounce: 0.62, stiff: 55e9, squash: 0.25, loss: 0.004, roll: 0.002, color: '#ebe7e0', rough: 0.14, pattern: 'marble', grain: 1.4, soft: 0.003 },
@@ -49,7 +49,7 @@ const table = {
 
   sand: { density: 1600, friction: 0.65, bounce: 0.05, stiff: 0.05e9, squash: 0.3, loss: 0.4, roll: 0.15, color: '#c8ab7c', rough: 0.97, pattern: 'sand', grain: 1.6 },
   soil: { density: 1400, friction: 0.7, bounce: 0.1, stiff: 0.03e9, squash: 0.3, loss: 0.4, roll: 0.1, color: '#5a4331', rough: 0.98, pattern: 'soil', grain: 1.2 },
-  grass: { density: 1300, friction: 0.5, bounce: 0.3, stiff: 0.02e9, squash: 0.3, loss: 0.4, roll: 0.06, color: '#53702f', rough: 0.92, pattern: 'grass', grain: 1.5 },
+  grass: { density: 1300, friction: 0.5, bounce: 0.3, stiff: 0.02e9, squash: 0.3, loss: 0.4, roll: 0.06, color: '#5b6b36', rough: 0.92, pattern: 'grass', grain: 1.5 },
   gravel: { density: 1700, friction: 0.7, bounce: 0.15, stiff: 0.2e9, squash: 0.25, loss: 0.2, roll: 0.12, color: '#85817a', rough: 0.95, pattern: 'gravel', grain: 0.8 },
   snow: { density: 300, friction: 0.2, bounce: 0.02, stiff: 0.005e9, squash: 0.2, loss: 0.5, roll: 0.12, color: '#f3f7fb', rough: 0.9, pattern: 'snow', grain: 1.5, soft: 0.01 },
   ice: { density: 917, friction: 0.03, bounce: 0.35, stiff: 9.3e9, squash: 0.33, loss: 0.01, roll: 0.001, color: '#eaf5fb', rough: 0.08, pattern: 'ice', grain: 2, clear: 0.6, ior: 1.31, tint: '#8cc8e8' },

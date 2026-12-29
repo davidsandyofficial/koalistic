@@ -1,0 +1,1064 @@
+// Photo mode: follows light paths through the scene the way light really travels, on the
+// processor alone. It needs no browser and no graphics card, so tests and AI agents can use it.
+// Slow but honest: soft shadows, colour that bounces between things, glass and focus all come
+// from the same few rules. It is also the yardstick the real-time renderer is measured against.
+
+import { makeMesh, longest } from './mesh.js';
+import { cloudBlock, mainLight, makeSky, puffAt, skyAt, warmth } from './sky.js';
+import { growPattern } from './textures.js';
+import { waveAt } from './water.js';
+
+const { sqrt, abs, min, max, cos, sin, floor, PI, exp } = Math;
+const FAR = 1e9;
+const [BALL, BOX, PILL, TUBE, CONE, FLOOR, TRI, SEA] = [0, 1, 2, 3, 4, 5, 6, 7];
+
+const linear = (hex) => [1, 3, 5].map((i) => {
+  const v = parseInt(hex.slice(i, i + 2), 16) / 255;
+  return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+});
+const unit = (a) => {
+  const l = sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]) || 1;
+  return [a[0] / l, a[1] / l, a[2] / l];
+};
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+/** The materials a scene uses, resolved to plain data that can be sent to a worker. */
+export function materialsOf(scene, find) {
+  const names = new Set(['rock', ...scene.bodies.map((b) => b.material), ...scene.pieces.map((p) => p.material), ...scene.cloths.map((c) => c.material)]);
+  return Object.fromEntries([...names].map((n) => [n, { ...find(n) }]));
+}
+
+/**
+ * Gets a scene ready to photograph.
+ * @param {object} scene from sim.scene()
+ * @param {object} materials from materialsOf()
+ * @param {{ eye: number[], target: number[] }} view
+ * @param {{ width: number, height: number, texture?: number, models?: Map }} options
+ */
+export function createTracer(scene, materials, view, { width, height, texture = 256, models } = {}) {
+  // --- everything solid -------------------------------------------------------------------------
+  const P = []; // each: kind, box, place, turn (rows), sizes, look
+  const looks = [];
+  const lookIds = new Map();
+  const lookFor = (name, color, more = {}) => {
+    const key = `${name}|${color}|${JSON.stringify(more)}`;
+    if (!lookIds.has(key)) {
+      const m = materials[name] ?? materials.rock;
+      lookIds.set(key, looks.push({ m, base: linear(color ?? m.color), painted: Boolean(color), tint: linear(m.tint ?? '#ffffff'), pattern: null, rock: null, ...more }) - 1);
+    }
+    return lookIds.get(key);
+  };
+  const rows = ([x, y, z, w]) => [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w), 2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w), 2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)];
+  const tris = [];
+  const addMesh = (mesh, at, R, k, look, offset = 0) => {
+    const { data, index } = mesh;
+    const place = (i) => {
+      const [x, y, z] = [data[i * 8] * k, data[i * 8 + 1] * k, data[i * 8 + 2] * k];
+      return [at[0] + R[0] * x + R[1] * y + R[2] * z, at[1] + R[3] * x + R[4] * y + R[5] * z, at[2] + R[6] * x + R[7] * y + R[8] * z];
+    };
+    const face = (i) => {
+      const [x, y, z] = [data[i * 8 + 3], data[i * 8 + 4], data[i * 8 + 5]];
+      return [R[0] * x + R[1] * y + R[2] * z, R[3] * x + R[4] * y + R[5] * z, R[6] * x + R[7] * y + R[8] * z];
+    };
+    for (let i = 0; i < index.length; i += 3) {
+      const [a, b, c] = [index[i], index[i + 1], index[i + 2]];
+      const [p, q, r] = [place(a), place(b), place(c)];
+      const box = [0, 1, 2].flatMap((n) => [min(p[n], q[n], r[n]) - 1e-5, max(p[n], q[n], r[n]) + 1e-5]);
+      tris.push(0);
+      P.push({ kind: TRI, box, p, e: [q[0] - p[0], q[1] - p[1], q[2] - p[2]], f: [r[0] - p[0], r[1] - p[1], r[2] - p[2]], n: [face(a), face(b), face(c)], uv: [a, b, c].map((v) => [data[v * 8 + 6], data[v * 8 + 7]]), look, offset });
+    }
+  };
+  const addShape = (s, at, facing, look, index, stretch = 1) => {
+    const R = rows(facing);
+    const solid = (kind, half, size) => {
+      const reach = [0, 1, 2].map((r) => abs(R[r * 3]) * half[0] + abs(R[r * 3 + 1]) * half[1] + abs(R[r * 3 + 2]) * half[2]);
+      P.push({ kind, at, R, size, look, axis: longest(s), offset: (index * 0.618) % 1, box: [0, 1, 2].flatMap((r) => [at[r] - reach[r], at[r] + reach[r]]) });
+    };
+    if (s.kind === 'sphere') solid(BALL, [s.r, s.r, s.r], [s.r, 0, 0]);
+    else if (s.kind === 'box') solid(BOX, [s.w / 2, s.h / 2, s.d / 2], [s.w / 2, s.h / 2, s.d / 2]);
+    else if (s.kind === 'capsule') solid(PILL, [s.r, s.h / 2, s.r], [s.r, s.h / 2 - s.r, 0]);
+    else if (s.kind === 'cylinder') solid(TUBE, [s.r, (s.h * stretch) / 2, s.r], [s.r, (s.h * stretch) / 2, 0]);
+    else if (s.kind === 'cone') solid(CONE, [s.r, s.h, s.r], [s.r, s.h, 0]);
+    else if (s.kind === 'ground') P.push({ kind: FLOOR, at, R, look, offset: 0, box: null });
+    else if (s.kind === 'terrain') addMesh(makeMesh(s), at, R, 1, look);
+    else if (s.kind === 'compound') {
+      for (const part of s.parts) {
+        const o = part.at;
+        addShape(part.shape, [0, 1, 2].map((r) => at[r] + R[r * 3] * o[0] + R[r * 3 + 1] * o[1] + R[r * 3 + 2] * o[2]), facing, look, index);
+      }
+    } else if (s.kind === 'model') {
+      const found = models?.get(s.file);
+      for (const part of found?.parts ?? []) addMesh(part.mesh, at, R, s.tall / found.height, painted(part, look));
+    }
+  };
+  const painted = (part, look) => (looks[look].painted ? look : looks.push({ ...looks[look], base: part.look.color, m: { ...looks[look].m, rough: part.look.rough, metal: part.look.metal > 0.5, clear: 0, pattern: 'smooth', soft: 0 }, glow: part.look.glow, image: part.look.pixels ?? null }) - 1);
+  const originOf = (b) => {
+    const c = b.centre;
+    if (!c || (b.shape.kind !== 'compound' && b.shape.kind !== 'model')) return b.position;
+    const R = rows(b.facing);
+    return [0, 1, 2].map((r) => b.position[r] - R[r * 3] * c[0] - R[r * 3 + 1] * c[1] - R[r * 3 + 2] * c[2]);
+  };
+  for (const b of scene.bodies) addShape(b.shape, originOf(b), b.facing, lookFor(b.material, b.color, b.shape.kind === 'terrain' || b.shape.kind === 'ground' ? { land: true } : {}), b.id);
+  scene.pieces.forEach((p, i) => addShape(p.shape, originOf(p), p.facing, lookFor(p.material, p.color), 100 + i, p.stretch));
+  for (const c of scene.cloths) {
+    const at = (i, j) => (min(c.ny - 1, max(0, j)) * c.nx + min(c.nx - 1, max(0, i))) * 3;
+    const data = [];
+    const index = [];
+    for (let j = 0; j < c.ny; j++) {
+      for (let i = 0; i < c.nx; i++) {
+        const [l, r, u, d, k] = [at(i - 1, j), at(i + 1, j), at(i, j - 1), at(i, j + 1), at(i, j)];
+        const Q = c.points;
+        data.push(Q[k], Q[k + 1], Q[k + 2], ...unit(cross([Q[r] - Q[l], Q[r + 1] - Q[l + 1], Q[r + 2] - Q[l + 2]], [Q[u] - Q[d], Q[u + 1] - Q[d + 1], Q[u + 2] - Q[d + 2]])), (i / (c.nx - 1)) * c.width, (j / (c.ny - 1)) * c.height);
+        if (i + 1 < c.nx && j + 1 < c.ny) index.push(j * c.nx + i, (j + 1) * c.nx + i, j * c.nx + i + 1, j * c.nx + i + 1, (j + 1) * c.nx + i, (j + 1) * c.nx + i + 1);
+      }
+    }
+    addMesh({ data, index }, [0, 0, 0], [1, 0, 0, 0, 1, 0, 0, 0, 1], 1, lookFor(c.material, c.color, { sheet: true }));
+  }
+  // A flame is a stack of glowing puffs that light passes straight through.
+  for (const f of scene.fire) {
+    for (let i = 0; i < 6; i++) {
+      const [up, wide] = [i / 6, 0.34 * (1 - i / 7)];
+      const look = looks.push({ m: { ...materials.rock, clear: 1 }, base: [0, 0, 0], tint: [1, 1, 1], flame: [6 * (1 - up * 0.4), 2.6 * (1 - up * 0.75), 0.7 * (1 - up)] }) - 1;
+      const at = [f.at[0] + sin(i * 2.4 + scene.time * 5) * 0.09 * f.size * up * 2, f.at[1] + f.size * (0.16 + up * 1.25), f.at[2] + cos(i * 1.7 + scene.time * 4) * 0.09 * f.size * up * 2];
+      const size = f.size * wide;
+      P.push({ kind: BALL, at, R: [1, 0, 0, 0, 1, 0, 0, 0, 1], size: [size, 0, 0], look, offset: 0, box: at.flatMap((v) => [v - size, v + size]) });
+    }
+  }
+  const { water } = scene;
+  if (water) P.push({ kind: SEA, look: -1, box: null });
+
+  // --- a tree of boxes, so each ray only looks at what is near its path ------------------------------
+  const endless = P.flatMap((p, i) => (p.box ? [] : [i]));
+  const order = P.flatMap((p, i) => (p.box ? [i] : []));
+  const nodes = []; // 6 numbers for the box, then left/right or start/count
+  const middle = P.map((p) => (p.box ? [(p.box[0] + p.box[1]) / 2, (p.box[2] + p.box[3]) / 2, (p.box[4] + p.box[5]) / 2] : null));
+  const grow = (from, to) => {
+    const id = nodes.length;
+    const b = [FAR, -FAR, FAR, -FAR, FAR, -FAR];
+    const c = [FAR, -FAR, FAR, -FAR, FAR, -FAR];
+    for (let i = from; i < to; i++) {
+      const { box } = P[order[i]];
+      const m = middle[order[i]];
+      for (let a = 0; a < 3; a++) {
+        b[a * 2] = min(b[a * 2], box[a * 2]);
+        b[a * 2 + 1] = max(b[a * 2 + 1], box[a * 2 + 1]);
+        c[a * 2] = min(c[a * 2], m[a]);
+        c[a * 2 + 1] = max(c[a * 2 + 1], m[a]);
+      }
+    }
+    nodes.push([...b, 0, 0]);
+    const axis = [0, 1, 2].reduce((x, a) => (c[a * 2 + 1] - c[a * 2] > c[x * 2 + 1] - c[x * 2] ? a : x), 0);
+    if (to - from <= 3 || c[axis * 2 + 1] - c[axis * 2] < 1e-9) {
+      nodes[id][6] = -from - 1;
+      nodes[id][7] = to - from;
+      return id;
+    }
+    // Try a few cuts and keep the one that gives rays the least to do.
+    const BINS = 12;
+    const lo = c[axis * 2];
+    const k = BINS / (c[axis * 2 + 1] - lo);
+    const bins = Array.from({ length: BINS }, () => ({ n: 0, b: [FAR, -FAR, FAR, -FAR, FAR, -FAR] }));
+    const binOf = (i) => min(BINS - 1, floor((middle[i][axis] - lo) * k));
+    for (let i = from; i < to; i++) {
+      const bin = bins[binOf(order[i])];
+      bin.n++;
+      const { box } = P[order[i]];
+      for (let a = 0; a < 6; a++) bin.b[a] = a % 2 ? max(bin.b[a], box[a]) : min(bin.b[a], box[a]);
+    }
+    const area = (q) => {
+      const [x, y, z] = [q[1] - q[0], q[3] - q[2], q[5] - q[4]];
+      return x < 0 ? 0 : x * y + y * z + z * x;
+    };
+    let best = FAR * FAR;
+    let cut = BINS >> 1;
+    for (let s = 1; s < BINS; s++) {
+      const sum = (list) => list.reduce((acc, bin) => ({ n: acc.n + bin.n, b: acc.b.map((v, a) => (a % 2 ? max(v, bin.b[a]) : min(v, bin.b[a]))) }), { n: 0, b: [FAR, -FAR, FAR, -FAR, FAR, -FAR] });
+      const [l, r] = [sum(bins.slice(0, s)), sum(bins.slice(s))];
+      if (!l.n || !r.n) continue;
+      const cost = l.n * area(l.b) + r.n * area(r.b);
+      if (cost < best) [best, cut] = [cost, s];
+    }
+    const part = order.slice(from, to);
+    const left = part.filter((i) => binOf(i) < cut);
+    const right = part.filter((i) => binOf(i) >= cut);
+    if (!left.length || !right.length) {
+      left.length = 0;
+      right.length = 0;
+      part.sort((x, y) => middle[x][axis] - middle[y][axis]);
+      left.push(...part.slice(0, part.length >> 1));
+      right.push(...part.slice(part.length >> 1));
+    }
+    [...left, ...right].forEach((v, i) => {
+      order[from + i] = v;
+    });
+    nodes[id][6] = grow(from, from + left.length);
+    nodes[id][7] = grow(from + left.length, to);
+    return id;
+  };
+  if (order.length) grow(0, order.length);
+  const T = Float64Array.from(nodes.flat());
+
+  // --- where a ray meets a thing ---------------------------------------------------------------------------
+  const hit = { t: FAR, i: -1, n: [0, 1, 0], l: [0, 0, 0], ln: [0, 1, 0], u: 0, v: 0 };
+  const o = [0, 0, 0];
+  const d = [0, 0, 0];
+  const lo3 = [0, 0, 0];
+  const ld = [0, 0, 0];
+
+  function tryOne(i, any) {
+    const p = P[i];
+    if (p.kind === TRI) {
+      const [e, f, q] = [p.e, p.f, p.p];
+      const hx = d[1] * f[2] - d[2] * f[1];
+      const hy = d[2] * f[0] - d[0] * f[2];
+      const hz = d[0] * f[1] - d[1] * f[0];
+      const a = e[0] * hx + e[1] * hy + e[2] * hz;
+      if (abs(a) < 1e-14) return;
+      const g = 1 / a;
+      const sx = o[0] - q[0];
+      const sy = o[1] - q[1];
+      const sz = o[2] - q[2];
+      const u = g * (sx * hx + sy * hy + sz * hz);
+      if (u < 0 || u > 1) return;
+      const qx = sy * e[2] - sz * e[1];
+      const qy = sz * e[0] - sx * e[2];
+      const qz = sx * e[1] - sy * e[0];
+      const v = g * (d[0] * qx + d[1] * qy + d[2] * qz);
+      if (v < 0 || u + v > 1) return;
+      const t = g * (f[0] * qx + f[1] * qy + f[2] * qz);
+      if (t > 1e-4 && t < hit.t) [hit.t, hit.i, hit.u, hit.v] = [t, i, u, v];
+      return;
+    }
+    if (p.kind === FLOOR) {
+      const { R } = p;
+      const vy = R[1] * d[0] + R[4] * d[1] + R[7] * d[2];
+      const y = R[1] * (o[0] - p.at[0]) + R[4] * (o[1] - p.at[1]) + R[7] * (o[2] - p.at[2]);
+      const t = -y / vy;
+      if (t > 1e-4 && t < hit.t && vy < 0) [hit.t, hit.i] = [t, i];
+      return;
+    }
+    if (p.kind === SEA) {
+      if (any) return; // the sea lets sunlight in; its colour is worked out where the ray lands
+      const t = (water.level - o[1]) / d[1];
+      if (t > 1e-3 && t < hit.t) [hit.t, hit.i] = [t, i];
+      return;
+    }
+    const { R, at, size } = p;
+    const [x, y, z] = [o[0] - at[0], o[1] - at[1], o[2] - at[2]];
+    const ox = R[0] * x + R[3] * y + R[6] * z;
+    const oy = R[1] * x + R[4] * y + R[7] * z;
+    const oz = R[2] * x + R[5] * y + R[8] * z;
+    const dx = R[0] * d[0] + R[3] * d[1] + R[6] * d[2];
+    const dy = R[1] * d[0] + R[4] * d[1] + R[7] * d[2];
+    const dz = R[2] * d[0] + R[5] * d[1] + R[8] * d[2];
+    const keep = (t, nx, ny, nz) => {
+      if (t <= 1e-4 || t >= hit.t) return false;
+      hit.t = t;
+      hit.i = i;
+      hit.l[0] = ox + dx * t;
+      hit.l[1] = oy + dy * t;
+      hit.l[2] = oz + dz * t;
+      hit.ln[0] = nx;
+      hit.ln[1] = ny;
+      hit.ln[2] = nz;
+      return true;
+    };
+    const ball = (cy, r, from) => {
+      const by = oy - cy;
+      const b = ox * dx + by * dy + oz * dz;
+      const q = b * b - (ox * ox + by * by + oz * oz - r * r);
+      if (q < 0) return;
+      const s = sqrt(q);
+      for (const t of [-b - s, -b + s]) {
+        if (t <= 1e-4) continue;
+        const py = oy + dy * t;
+        if (from > 0 ? py < cy : from < 0 ? py > cy : false) continue;
+        if (keep(t, (ox + dx * t) / r, (py - cy) / r, (oz + dz * t) / r)) return;
+      }
+    };
+    if (p.kind === BALL) return void ball(0, size[0], 0);
+    if (p.kind === BOX) {
+      let [t0, t1, a0, a1, s0, s1] = [-FAR, FAR, 0, 0, 1, 1];
+      const O = [ox, oy, oz];
+      const D = [dx, dy, dz];
+      for (let a = 0; a < 3; a++) {
+        if (abs(D[a]) < 1e-12) {
+          if (abs(O[a]) > size[a]) return;
+          continue;
+        }
+        const g = 1 / D[a];
+        let n = (-size[a] - O[a]) * g;
+        let f = (size[a] - O[a]) * g;
+        let s = -1;
+        if (n > f) [n, f, s] = [f, n, 1];
+        if (n > t0) [t0, a0, s0] = [n, a, s];
+        if (f < t1) [t1, a1, s1] = [f, a, -s];
+        if (t0 > t1) return;
+      }
+      const [t, a, s] = t0 > 1e-4 ? [t0, a0, s0] : [t1, a1, s1];
+      keep(t, a === 0 ? s : 0, a === 1 ? s : 0, a === 2 ? s : 0);
+      return;
+    }
+    const r = size[0];
+    if (p.kind === PILL || p.kind === TUBE) {
+      const h = size[1];
+      const a = dx * dx + dz * dz;
+      if (a > 1e-12) {
+        const b = ox * dx + oz * dz;
+        const q = b * b - a * (ox * ox + oz * oz - r * r);
+        if (q >= 0) {
+          const s = sqrt(q);
+          for (const t of [(-b - s) / a, (-b + s) / a]) {
+            const py = oy + dy * t;
+            if (t > 1e-4 && abs(py) <= h && keep(t, (ox + dx * t) / r, 0, (oz + dz * t) / r)) break;
+          }
+        }
+      }
+      if (p.kind === PILL) {
+        ball(h, r, 1);
+        ball(-h, r, -1);
+      } else if (abs(dy) > 1e-12) {
+        for (const s of [1, -1]) {
+          const t = (s * h - oy) / dy;
+          if ((ox + dx * t) ** 2 + (oz + dz * t) ** 2 <= r * r) keep(t, 0, s, 0);
+        }
+      }
+      return;
+    }
+    // A cone, centred a quarter of the way up.
+    const h = size[1];
+    const k = (r / h) ** 2;
+    const ty = h * 0.75 - oy; // down from the tip
+    const a = dx * dx + dz * dz - k * dy * dy;
+    const b = ox * dx + oz * dz + k * ty * dy;
+    const c = ox * ox + oz * oz - k * ty * ty;
+    const q = b * b - a * c;
+    if (q >= 0 && abs(a) > 1e-12) {
+      const s = sqrt(q);
+      for (const t of [(-b - s) / a, (-b + s) / a].sort((m, n) => m - n)) {
+        const py = oy + dy * t;
+        if (t <= 1e-4 || py < -h / 4 || py > h * 0.75) continue;
+        const [px, pz] = [ox + dx * t, oz + dz * t];
+        const l = sqrt(px * px + pz * pz) || 1;
+        const w = sqrt(1 + k);
+        if (keep(t, px / l / w, sqrt(k) / w, pz / l / w)) break;
+      }
+    }
+    if (abs(dy) > 1e-12) {
+      const t = (-h / 4 - oy) / dy;
+      if ((ox + dx * t) ** 2 + (oz + dz * t) ** 2 <= r * r) keep(t, 0, -1, 0);
+    }
+  }
+
+  const stack = new Int32Array(128);
+  function shoot(any, most = FAR) {
+    hit.t = most;
+    hit.i = -1;
+    for (const i of endless) tryOne(i, any);
+    if (!order.length) return hit.i >= 0;
+    const [ix, iy, iz] = [1 / d[0], 1 / d[1], 1 / d[2]];
+    let n = 0;
+    stack[n++] = 0;
+    while (n) {
+      const id = stack[--n] * 8;
+      const x0 = (T[id] - o[0]) * ix;
+      const x1 = (T[id + 1] - o[0]) * ix;
+      const y0 = (T[id + 2] - o[1]) * iy;
+      const y1 = (T[id + 3] - o[1]) * iy;
+      const z0 = (T[id + 4] - o[2]) * iz;
+      const z1 = (T[id + 5] - o[2]) * iz;
+      const near = max(min(x0, x1), min(y0, y1), min(z0, z1));
+      const far = min(max(x0, x1), max(y0, y1), max(z0, z1));
+      if (!(far >= max(near, 0)) || near > hit.t) continue;
+      const a = T[id + 6];
+      if (a < 0) {
+        const start = -a - 1;
+        for (let k = 0; k < T[id + 7]; k++) tryOne(order[start + k], any);
+        if (any && hit.i >= 0) return true;
+      } else {
+        stack[n++] = T[id + 7];
+        stack[n++] = a;
+      }
+    }
+    return hit.i >= 0;
+  }
+
+  // --- light --------------------------------------------------------------------------------------------------
+  const { height: up, bearing } = scene.sun;
+  const land = looks.find((l) => l.land);
+  const sky = makeSky({ height: up, haze: scene.haze, ground: water && !land ? [0.03, 0.05, 0.06] : land ? land.base : [0.18, 0.18, 0.17] });
+  const main = mainLight(up, bearing, sky.sun);
+  const dim = 1 - (0.8 * max(0, scene.clouds - 0.6)) / 0.4;
+  const sun = main.color.map((v) => v * dim);
+  const toSun = main.direction;
+  const [DW, DH] = [384, 192];
+  const dome = paintDome();
+
+  function paintDome() {
+    const out = new Float32Array(DW * DH * 3);
+    const L = [0, 0, 0];
+    const cover = scene.clouds;
+    if (cover > 0.01) cloudBlock();
+    const above = skyAt(sky, bearing, [0, 1, 0], [0, 0, 0]).slice();
+    const aside = skyAt(sky, bearing, unit([toSun[0], 0.3, toSun[2]]), [0, 0, 0]).slice();
+    const thick = (x, y, z, fine) => {
+      const h = (y - 1300) / 1500;
+      if (h < 0 || h > 1) return 0;
+      const [a, c] = [x + 333, z + 185];
+      let n = puffAt(a / 9000, y / 9000, c / 9000) * 0.62 + puffAt(a / 3100 + 0.3, y / 3100 + 0.3, c / 3100 + 0.3) * 0.26;
+      n += fine ? puffAt(a / 900 + 0.7, y / 900 + 0.7, c / 900 + 0.7) * 0.09 + 0.025 : 0.065;
+      const s = (p, q, v) => {
+        const t = min(1, max(0, (v - p) / (q - p)));
+        return t * t * (3 - 2 * t);
+      };
+      const round = s(0, 0.18, h) * s(1, 0.35, h);
+      return min(1, max(0, (n * (0.72 + 0.28 * round) - (0.78 - 0.38 * cover)) * 7)) * round;
+    };
+    const phase = (c, g) => (1 - g * g) / (4 * PI * (1 + g * g - 2 * g * c) ** 1.5);
+    for (let j = 0; j < DH; j++) {
+      for (let i = 0; i < DW; i++) {
+        const a = ((i + 0.5) / DW - 0.5) * 2 * PI;
+        const t = ((j + 0.5) / DH) * PI; // from straight up to straight down
+        const v = [sin(t) * sin(a), cos(t), -sin(t) * cos(a)];
+        skyAt(sky, bearing, v, L);
+        let through = 1;
+        const c3 = [0, 0, 0];
+        if (cover > 0.01 && v[1] > 0.015) {
+          const t0 = 1300 / v[1];
+          const len = (min(2800 / v[1], t0 + 14000) - t0) / 20;
+          const c = dot(v, toSun);
+          const ph = phase(c, 0.75) * 0.55 + phase(c, -0.2) * 0.45 + 0.06 * phase(c, 0.96);
+          const start = ((i * 7 + j * 13) % 16) / 16;
+          for (let k = 0; k < 20 && through > 0.02; k++) {
+            const q = t0 + (k + start) * len;
+            const [x, y, z] = [v[0] * q, v[1] * q, v[2] * q];
+            const s = thick(x, y, z, true);
+            if (s <= 0.001) continue;
+            let shade = 0;
+            for (let m = 1; m <= 3; m++) {
+              const w = 95 * m * m * 1.1;
+              shade += thick(x + toSun[0] * w, y + toSun[1] * w, z + toSun[2] * w, false) * (2 * m - 1) * 1.1;
+            }
+            const lit = exp(-shade * 1.9) * 0.75 + exp(-shade * 0.35) * 0.25;
+            const h = min(1, max(0, (y - 1300) / 1500));
+            const alpha = 1 - exp(-s * len * 0.017);
+            for (let n = 0; n < 3; n++) c3[n] += through * alpha * (sun[n] * lit * ph * 1.5 + (above[n] * 1.4 + aside[n] * 0.35) * (0.25 + 0.75 * h) * 0.32);
+            through *= 1 - alpha;
+          }
+          const far = exp(-t0 / 26000);
+          for (let n = 0; n < 3; n++) c3[n] = L[n] * (1 - through) * (1 - far) + c3[n] * far;
+        }
+        for (let n = 0; n < 3; n++) out[(j * DW + i) * 3 + n] = L[n] * through + c3[n];
+      }
+    }
+    return out;
+  }
+  function skyLight(v, out) {
+    const x = (Math.atan2(v[0], -v[2]) / (2 * PI) + 0.5) * DW - 0.5;
+    const y = (Math.acos(max(-1, min(1, v[1]))) / PI) * DH - 0.5;
+    const [i, j] = [floor(x), max(0, min(DH - 2, floor(y)))];
+    const [a, b] = [x - i, min(1, max(0, y - j))];
+    const [i0, i1] = [((i % DW) + DW) % DW, (((i + 1) % DW) + DW) % DW];
+    for (let n = 0; n < 3; n++) out[n] = (dome[(j * DW + i0) * 3 + n] * (1 - a) + dome[(j * DW + i1) * 3 + n] * a) * (1 - b) + (dome[((j + 1) * DW + i0) * 3 + n] * (1 - a) + dome[((j + 1) * DW + i1) * 3 + n] * a) * b;
+    return out;
+  }
+  const lamps = [...scene.lamps, ...scene.fire.map((f) => ({ at: [f.at[0], f.at[1] + f.size * 0.6, f.at[2]], power: 2600 * f.size * f.size, warmth: 1900 }))].map((l) => {
+    const spread = l.direction ? 2 * PI * (1 - cos(l.spread * 0.5)) : 4 * PI;
+    return { at: l.at, dir: l.direction ? unit(l.direction) : null, edge: l.direction ? cos(l.spread * 0.5) : -2, color: warmth(l.warmth).map((v) => (v * max(0, l.power)) / spread / 1000), size: 0.04 };
+  });
+
+  // --- surfaces --------------------------------------------------------------------------------------------------
+  const sheetFor = (look) => (look.pattern ??= growPattern(look.m.pattern, texture));
+  const c4 = [0, 0, 0, 0];
+  const d4 = [0, 0, 0, 0];
+  function sample(sheet, u, v) {
+    const { size, color, detail } = sheet;
+    const x = (u - floor(u)) * size - 0.5;
+    const y = (v - floor(v)) * size - 0.5;
+    const [i, j] = [floor(x), floor(y)];
+    const [a, b] = [x - i, y - j];
+    const [i0, j0] = [(i + size) % size, (j + size) % size];
+    const [i1, j1] = [(i0 + 1) % size, (j0 + 1) % size];
+    const w = [(1 - a) * (1 - b), a * (1 - b), (1 - a) * b, a * b];
+    const q = [(j0 * size + i0) * 4, (j0 * size + i1) * 4, (j1 * size + i0) * 4, (j1 * size + i1) * 4];
+    for (let n = 0; n < 4; n++) {
+      c4[n] = color[q[0] + n] * w[0] + color[q[1] + n] * w[1] + color[q[2] + n] * w[2] + color[q[3] + n] * w[3];
+      d4[n] = detail[q[0] + n] * w[0] + detail[q[1] + n] * w[1] + detail[q[2] + n] * w[2] + detail[q[3] + n] * w[3];
+    }
+  }
+  /** Colour, bump and roughness, looked up from three sides and blended. */
+  const s3 = { r: 0, g: 0, b: 0, rough: 1, shade: 1, bump: [0, 0, 0] };
+  function threeWay(sheet, x, y, z, nx, ny, nz) {
+    let [wx, wy, wz] = [abs(nx) ** 6, abs(ny) ** 6, abs(nz) ** 6];
+    const all = wx + wy + wz;
+    wx /= all;
+    wy /= all;
+    wz /= all;
+    s3.r = s3.g = s3.b = s3.rough = s3.shade = 0;
+    s3.bump[0] = s3.bump[1] = s3.bump[2] = 0;
+    const add = (w, u, v, iu, iv) => {
+      if (w < 0.01) return;
+      sample(sheet, u, v);
+      s3.r += (c4[0] / 128) * w;
+      s3.g += (c4[1] / 128) * w;
+      s3.b += (c4[2] / 128) * w;
+      s3.rough += (d4[2] / 128) * w;
+      s3.shade += (d4[3] / 255) * w;
+      s3.bump[iu] += (d4[0] / 127.5 - 1) * w;
+      s3.bump[iv] += (d4[1] / 127.5 - 1) * w;
+    };
+    add(wx, z, y, 2, 1);
+    add(wy, x, z, 0, 2);
+    add(wz, x, y, 0, 1);
+  }
+  const value2 = (x, y) => {
+    const h = (a, b) => {
+      let q = Math.imul(a, 0x27d4eb2d) ^ Math.imul(b, 0x165667b1);
+      q = Math.imul(q ^ (q >>> 15), 0x2c1b3c6d);
+      return ((q ^ (q >>> 13)) >>> 0) / 4294967296;
+    };
+    const [i, j] = [floor(x), floor(y)];
+    const [a, b] = [x - i, y - j].map((t) => t * t * (3 - 2 * t));
+    return (h(i, j) * (1 - a) + h(i + 1, j) * a) * (1 - b) + (h(i, j + 1) * (1 - a) + h(i + 1, j + 1) * a) * b;
+  };
+
+  const S = { color: [0, 0, 0], rough: 1, metal: false, n: [0, 1, 0], flat: [0, 1, 0], clear: 0, ior: 1.5, tint: [1, 1, 1], soft: 0, glow: null, water: false, sheen: 0 };
+  function surfaceAt(px, py, pz) {
+    const p = P[hit.i];
+    S.water = false;
+    S.glow = null;
+    if (p.kind === SEA) {
+      let [nx, nz] = [0, 0];
+      const e = 0.05;
+      if (water.waves.length) {
+        nx = -(waveAt(water.waves, px + e, pz, water.time) - waveAt(water.waves, px - e, pz, water.time)) / (2 * e);
+        nz = -(waveAt(water.waves, px, pz + e, water.time) - waveAt(water.waves, px, pz - e, water.time)) / (2 * e);
+      }
+      sample(growPattern('snow', texture), px / 5.3, pz / 5.3);
+      nx += (d4[0] / 127.5 - 1) * 0.14;
+      nz += (d4[1] / 127.5 - 1) * 0.14;
+      S.n = unit([nx, 1, nz]);
+      S.flat = [0, 1, 0];
+      S.water = true;
+      return;
+    }
+    const look = looks[p.look];
+    const { m, base } = look;
+    const sheet = sheetFor(look);
+    let [lx, ly, lz] = [px, py, pz];
+    let ln;
+    if (p.kind === TRI) {
+      const w = 1 - hit.u - hit.v;
+      ln = unit([0, 1, 2].map((k) => p.n[0][k] * w + p.n[1][k] * hit.u + p.n[2][k] * hit.v));
+      const g = unit(cross(p.e, p.f));
+      S.flat = dot(g, ln) < 0 ? g.map((v) => -v) : g;
+      if (look.sheet) [lx, ly, lz] = [p.uv[0][0] * w + p.uv[1][0] * hit.u + p.uv[2][0] * hit.v, p.uv[0][1] * w + p.uv[1][1] * hit.u + p.uv[2][1] * hit.v, 0];
+    } else if (p.kind === FLOOR) {
+      ln = [p.R[1], p.R[4], p.R[7]];
+      S.flat = ln.slice();
+    } else {
+      [lx, ly, lz] = hit.l;
+      ln = hit.ln.slice();
+    }
+    const { axis = 0, offset } = p;
+    const local = p.kind !== TRI && p.kind !== FLOOR;
+    const swap = (v) => (local && axis === 2 ? [v[2], v[1], v[0]] : local && axis === 1 ? [v[1], v[0], v[2]] : v);
+    const q = swap([lx, ly, lz]);
+    const g = 1 / m.grain;
+    const qn = look.sheet ? [0, 0, 1] : swap(ln);
+    threeWay(sheet, q[0] * g + offset, q[1] * g + offset, q[2] * g + offset, ...qn);
+    let [r, gg, b] = [base[0] * s3.r, base[1] * s3.g, base[2] * s3.b];
+    let { rough } = s3;
+    let bump = s3.bump.slice();
+    S.rough = m.rough;
+    if (look.land) {
+      const patch = value2(px * 0.11, pz * 0.11) * 0.6 + value2(px * 0.027, pz * 0.027) * 0.4;
+      const k = 0.82 + 0.36 * patch;
+      [r, gg, b] = [r * k, gg * k, b * k];
+      if (m.pattern === 'grass') [r, gg, b] = [r * 0.74, gg * 0.74, b * 0.74];
+      if (p.kind === TRI && ['grass', 'sand', 'snow', 'soil'].includes(m.pattern)) {
+        const t = min(1, max(0, (0.86 - ln[1] + (0.5 - patch) * 0.1) / 0.16));
+        const steep = t * t * (3 - 2 * t);
+        if (steep > 0.001) {
+          const rock = materials.rock;
+          look.rock ??= { sheet: growPattern(rock.pattern, texture), base: linear(rock.color) };
+          threeWay(look.rock.sheet, px / rock.grain, py / rock.grain, pz / rock.grain, ...ln);
+          const c = [s3.r, s3.g, s3.b];
+          [r, gg, b] = [r, gg, b].map((v, i) => v + (look.rock.base[i] * c[i] - v) * steep);
+          bump = bump.map((v, i) => v + (s3.bump[i] - v) * steep);
+          rough += (s3.rough - rough) * steep;
+        }
+      }
+    }
+    S.color[0] = min(0.97, r);
+    S.color[1] = min(0.97, gg);
+    S.color[2] = min(0.97, b);
+    S.rough = max(0.02, min(1, S.rough * rough));
+    S.metal = m.metal;
+    S.clear = m.clear;
+    S.ior = m.ior;
+    S.tint = look.tint;
+    S.soft = m.soft;
+    S.sheen = m.pattern === 'weave' ? 0.6 : 0;
+    if (look.glow) S.glow = look.glow;
+    else if (m.glow > 0) S.glow = base.map((v) => (v * m.glow) / 1000);
+    const back = swap(bump);
+    const n = look.sheet ? ln : unit([ln[0] + back[0], ln[1] + back[1], ln[2] + back[2]]);
+    if (local) {
+      const { R } = p;
+      const turn = (v) => [R[0] * v[0] + R[1] * v[1] + R[2] * v[2], R[3] * v[0] + R[4] * v[1] + R[5] * v[2], R[6] * v[0] + R[7] * v[1] + R[8] * v[2]];
+      S.n = turn(n);
+      S.flat = turn(ln);
+    } else S.n = n;
+  }
+
+  // --- following one path ---------------------------------------------------------------------------------------------
+  let seed = 1;
+  const random = () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const sideways = (n) => {
+    const s = n[2] >= 0 ? 1 : -1;
+    const a = -1 / (s + n[2]);
+    const b = n[0] * n[1] * a;
+    return [[1 + s * n[0] * n[0] * a, s * b, -s * n[0]], [b, s + n[1] * n[1] * a, -n[1]]];
+  };
+  const mixed = (n, x, y, z) => {
+    const [t, b] = sideways(n);
+    return [t[0] * x + b[0] * y + n[0] * z, t[1] * x + b[1] * y + n[1] * z, t[2] * x + b[2] * y + n[2] * z];
+  };
+  const from = (x, y, z, v) => {
+    [o[0], o[1], o[2], d[0], d[1], d[2]] = [x, y, z, v[0], v[1], v[2]];
+  };
+  /** Light that gets from here to a lamp or the sun, through any glass in the way. */
+  function clearWay(x, y, z, v, most) {
+    let left = most;
+    let [a, b, c] = [x, y, z];
+    const tint = [1, 1, 1];
+    for (let i = 0; i < 6; i++) {
+      from(a, b, c, v);
+      if (!shoot(false, left) || P[hit.i].kind === SEA) return tint;
+      const look = looks[P[hit.i].look];
+      if (!look.m.clear) return null;
+      if (look.flame) {
+        const t = hit.t + 1e-3;
+        [a, b, c] = [a + v[0] * t, b + v[1] * t, c + v[2] * t];
+        left -= t;
+        i -= 0.5;
+        continue;
+      }
+      const t = hit.t + 1e-3;
+      for (let n = 0; n < 3; n++) tint[n] *= 0.9 * (0.4 + 0.6 * look.tint[n]);
+      [a, b, c] = [a + v[0] * t, b + v[1] * t, c + v[2] * t];
+      left -= t;
+    }
+    return tint;
+  }
+  const ggx = (nh, a2) => a2 / (PI * (nh * nh * (a2 - 1) + 1) ** 2);
+  const smith = (nv, nl, a2) => 0.5 / max(1e-6, nl * sqrt(nv * nv * (1 - a2) + a2) + nv * sqrt(nl * nl * (1 - a2) + a2));
+
+  const LOST = [0.48, 0.105, 0.075]; // what a metre of water takes
+  const airThick = 0.000035 * scene.haze;
+  const fogThick = scene.fog === null ? 0 : 3 / max(1, scene.fog);
+  const guide = { color: [0, 0, 0], n: [0, 0, 0], z: 0 };
+
+  function follow(x0, y0, z0, dir, depth) {
+    const out = [0, 0, 0];
+    let [tr, tg, tb] = [1, 1, 1];
+    let [x, y, z] = [x0, y0, z0];
+    let v = dir;
+    let sharp = true; // did the last bounce keep the picture sharp?
+    let under = water ? y0 < water.level : false;
+    let blunt = 0; // paths get rougher as they go, which stops bright specks
+    const L = [0, 0, 0];
+    for (let bounce = 0; bounce < depth; bounce++) {
+      from(x, y, z, v);
+      const found = shoot(false);
+      const far = found ? hit.t : under ? 200 : 1e5;
+      if (under) {
+        const t = min(far, 80);
+        const glow = [0.012, 0.05, 0.055];
+        const [a, b, c] = LOST.map((k) => exp(-k * t));
+        const day = max(0, toSun[1]);
+        out[0] += tr * (1 - a) * glow[0] * (sun[0] * day) * 0.35;
+        out[1] += tg * (1 - b) * glow[1] * (sun[1] * day) * 0.35;
+        out[2] += tb * (1 - c) * glow[2] * (sun[2] * day) * 0.35;
+        tr *= a;
+        tg *= b;
+        tb *= c;
+      } else if (bounce === 0 || sharp) {
+        // Air between here and there: haze that hides, and light that it adds.
+        const k = 1 / 900;
+        const rise = v[1] * min(far, 3e4) * k;
+        const thick = abs(rise) > 1e-4 ? (1 - exp(-rise)) / rise : 1;
+        if (found || fogThick > 0) {
+          const t = min(far, 3e4);
+          const h = airThick * exp(-max(0, y) * k) * t * thick + fogThick * min(t, 3000);
+          const c = [5.8e-6, 13.6e-6, 33.1e-6].map((q) => exp(-h - t * q * 1.2));
+          skyLight(unit([v[0], max(v[1], 0.03), v[2]]), L);
+          out[0] += tr * L[0] * 0.85 * (1 - c[0]);
+          out[1] += tg * L[1] * 0.85 * (1 - c[1]);
+          out[2] += tb * L[2] * 0.85 * (1 - c[2]);
+          tr *= c[0];
+          tg *= c[1];
+          tb *= c[2];
+        }
+      }
+      if (!found) {
+        if (under) return out;
+        skyLight(v, L);
+        if (sharp && dot(v, toSun) > 0.9999892 && !main.moon) for (let n = 0; n < 3; n++) L[n] += sun[n] * (bounce === 0 ? 900 : 60);
+        out[0] += tr * L[0];
+        out[1] += tg * L[1];
+        out[2] += tb * L[2];
+        if (bounce === 0) {
+          guide.color[0] = guide.color[1] = guide.color[2] = 1;
+          guide.n[0] = guide.n[1] = guide.n[2] = 0;
+          guide.z = 1e6;
+        }
+        return out;
+      }
+      const [px, py, pz] = [x + v[0] * hit.t, y + v[1] * hit.t, z + v[2] * hit.t];
+      const travelled = hit.t;
+      const { flame } = looks[P[hit.i].look] ?? {};
+      if (flame) {
+        const edge = abs(dot(hit.ln, v));
+        out[0] += tr * flame[0] * edge * edge;
+        out[1] += tg * flame[1] * edge * edge;
+        out[2] += tb * flame[2] * edge * edge;
+        [x, y, z] = [px + v[0] * 1e-3, py + v[1] * 1e-3, pz + v[2] * 1e-3];
+        bounce -= 0.8;
+        continue;
+      }
+      surfaceAt(px, py, pz);
+      let { n, flat } = S;
+      const inside = dot(flat, v) > 0;
+      if (inside) {
+        n = n.map((q) => -q);
+        flat = flat.map((q) => -q);
+      }
+      if (dot(n, v) > -0.02) n = unit([n[0] - v[0] * 0.05 + flat[0] * 0.3, n[1] - v[1] * 0.05 + flat[1] * 0.3, n[2] - v[2] * 0.05 + flat[2] * 0.3]);
+      const step = 1e-4 + travelled * 1e-6;
+      if (bounce === 0) {
+        if (S.water || S.clear) guide.color[0] = guide.color[1] = guide.color[2] = 1;
+        else for (let k = 0; k < 3; k++) guide.color[k] = max(0.02, S.color[k]);
+        [guide.n[0], guide.n[1], guide.n[2]] = n;
+        guide.z = travelled;
+      }
+      if (S.glow) {
+        out[0] += tr * S.glow[0];
+        out[1] += tg * S.glow[1];
+        out[2] += tb * S.glow[2];
+      }
+      const nv = max(1e-3, -dot(n, v));
+      if (S.water || (S.clear > 0 && random() < S.clear)) {
+        // Water and glass: part bounces off, the rest bends and goes through.
+        const ior = S.water ? 1.333 : S.ior;
+        const eta = inside ? ior : 1 / ior;
+        const k = 1 - eta * eta * (1 - nv * nv);
+        const f0 = ((ior - 1) / (ior + 1)) ** 2;
+        const c = inside ? sqrt(max(0, k)) : nv;
+        const F = k < 0 ? 1 : f0 + (1 - f0) * (1 - c) ** 5;
+        if (inside && !S.water) {
+          const tint = S.tint.map((q) => q ** min(20, travelled));
+          tr *= tint[0];
+          tg *= tint[1];
+          tb *= tint[2];
+        }
+        if (random() < F) {
+          v = unit([v[0] + 2 * nv * n[0], v[1] + 2 * nv * n[1], v[2] + 2 * nv * n[2]]);
+          [x, y, z] = [px + flat[0] * step, py + flat[1] * step, pz + flat[2] * step];
+        } else {
+          const w = eta * nv - sqrt(max(0, k));
+          v = unit([eta * v[0] + w * n[0], eta * v[1] + w * n[1], eta * v[2] + w * n[2]]);
+          [x, y, z] = [px - flat[0] * step, py - flat[1] * step, pz - flat[2] * step];
+          if (S.water) under = !under;
+        }
+        continue;
+      }
+      if (S.metal === false && water && py < water.level + 0.25 && !under) {
+        const t = min(1, max(0, (0.25 - (py - water.level)) / 0.23));
+        for (let k = 0; k < 3; k++) S.color[k] *= 1 - 0.5 * t;
+        S.rough += (0.18 - S.rough) * t * 0.8;
+      }
+      const rough = max(S.rough, blunt);
+      const a = max(0.002, rough * rough);
+      const a2 = a * a;
+      const f0 = S.metal ? S.color.slice() : [0.04, 0.04, 0.04];
+      const body = S.metal ? [0, 0, 0] : S.color.slice();
+      const [qx, qy, qz] = [px + flat[0] * step * 4, py + flat[1] * step * 4, pz + flat[2] * step * 4];
+      const soft = S.soft > 0 ? min(0.5, S.soft * 40) : 0;
+      const { sheen } = S;
+      const light = (l, color, way) => {
+        const nl = dot(n, l);
+        const wrapped = soft > 0 ? max(0, (nl + soft) / ((1 + soft) * (1 + soft))) : max(0, nl);
+        if (wrapped <= 0) return;
+        const h = unit([l[0] - v[0], l[1] - v[1], l[2] - v[2]]);
+        const nh = max(0, dot(n, h));
+        const f = (1 - max(0, dot(l, h))) ** 5;
+        const spec = nl > 0 ? ggx(nh, max(a2, 3e-5)) * smith(nv, nl, a2) * nl : 0;
+        const edge = sheen * (1 - nv) ** 3;
+        for (let k = 0; k < 3; k++) {
+          const F = f0[k] + (1 - f0[k]) * f;
+          const got = (body[k] * (1 - F) * wrapped * (1 + edge)) / PI + spec * F;
+          out[k] += (k === 0 ? tr : k === 1 ? tg : tb) * got * color[k] * way[k];
+        }
+      };
+      if (sun[0] + sun[1] + sun[2] > 0 && dot(flat, toSun) > -soft) {
+        // Aim at a random point of the sun's disc, which makes real soft shadows.
+        const r = 0.00465 * sqrt(random());
+        const t = 2 * PI * random();
+        const l = mixed(toSun, r * cos(t), r * sin(t), sqrt(1 - r * r));
+        let way = clearWay(qx, qy, qz, l, FAR);
+        if (way && under) {
+          const path = (water.level - py) / max(0.2, l[1]);
+          way = way.map((q, k) => q * exp(-LOST[k] * path) * 0.97);
+        }
+        if (way) light(l, sun, way);
+      }
+      for (const lamp of lamps) {
+        const at = lamp.at.map((q) => q + (random() - 0.5) * lamp.size * 2);
+        const g = [at[0] - qx, at[1] - qy, at[2] - qz];
+        const r2 = max(0.0025, dot(g, g));
+        const r = sqrt(r2);
+        const l = [g[0] / r, g[1] / r, g[2] / r];
+        if (dot(n, l) <= -soft) continue;
+        let k = 1 / r2;
+        if (lamp.dir) {
+          const c = -dot(l, lamp.dir);
+          const t = min(1, max(0, (c - lamp.edge) / ((1 - lamp.edge) * 0.25)));
+          k *= t * t * (3 - 2 * t);
+        }
+        if (k * max(...lamp.color) < 1e-6) continue;
+        const way = clearWay(qx, qy, qz, l, r - lamp.size * 2);
+        if (way) light(l, lamp.color.map((q) => q * k), way);
+      }
+      // Choose where the path goes next: off the shine, or out of the body of the material.
+      const f = (1 - nv) ** 5;
+      const F = f0.map((q) => q + (max(1 - rough, q) - q) * f);
+      const shine = max(...F);
+      const flesh = max(...body);
+      const odds = S.metal ? 1 : max(0.1, min(0.9, shine / (shine + flesh)));
+      let w;
+      if (random() < odds) {
+        // Sample only facets that can be seen (Heitz 2018).
+        const [tan, bit] = sideways(n);
+        const e = [-dot(v, tan), -dot(v, bit), nv];
+        const vh = unit([a * e[0], a * e[1], e[2]]);
+        const l2 = vh[0] * vh[0] + vh[1] * vh[1];
+        const t1 = l2 > 0 ? [-vh[1] / sqrt(l2), vh[0] / sqrt(l2), 0] : [1, 0, 0];
+        const t2 = cross(vh, t1);
+        const r = sqrt(random());
+        const phi = 2 * PI * random();
+        const p1 = r * cos(phi);
+        const s = 0.5 * (1 + vh[2]);
+        const p2 = (1 - s) * sqrt(max(0, 1 - p1 * p1)) + s * r * sin(phi);
+        const p3 = sqrt(max(0, 1 - p1 * p1 - p2 * p2));
+        const nh = [0, 1, 2].map((k) => p1 * t1[k] + p2 * t2[k] + p3 * vh[k]);
+        const h = unit([a * nh[0], a * nh[1], max(0, nh[2])]);
+        const c = dot(e, h);
+        const l = [2 * c * h[0] - e[0], 2 * c * h[1] - e[1], 2 * c * h[2] - e[2]];
+        if (l[2] <= 0) return out;
+        v = mixed(n, ...l);
+        const g1 = (q) => (2 * q) / (q + sqrt(a2 + (1 - a2) * q * q));
+        const G = g1(l[2]);
+        const fh = (1 - max(0, c)) ** 5;
+        w = f0.map((q) => ((q + (1 - q) * fh) * G) / odds);
+        sharp = rough < 0.25;
+        blunt = max(blunt, rough * 0.6);
+      } else {
+        const r = sqrt(random());
+        const t = 2 * PI * random();
+        v = mixed(n, r * cos(t), r * sin(t), sqrt(max(0, 1 - r * r)));
+        w = body.map((q, k) => (q * (1 - F[k])) / (1 - odds));
+        sharp = false;
+        blunt = max(blunt, 0.5);
+      }
+      if (dot(v, flat) <= 0) return out;
+      tr *= w[0];
+      tg *= w[1];
+      tb *= w[2];
+      [x, y, z] = [px + flat[0] * step, py + flat[1] * step, pz + flat[2] * step];
+      if (bounce > 1) {
+        const live = min(0.95, max(tr, tg, tb));
+        if (random() > live) return out;
+        tr /= live;
+        tg /= live;
+        tb /= live;
+      }
+    }
+    return out;
+  }
+
+  // --- the camera ---------------------------------------------------------------------------------------------------------
+  const { eye, target } = view;
+  const ahead = unit([target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]]);
+  if (abs(ahead[1]) > 0.9999) ahead[0] += 1e-3;
+  const right = unit(cross(ahead, [0, 1, 0]));
+  const top = cross(right, ahead);
+  const aspect = width / height;
+  const half = 0.018 / scene.lens;
+  const [hw, hh] = aspect >= 1 ? [half, half / aspect] : [half * max(0.62, aspect), (half * max(0.62, aspect)) / aspect];
+  const sharpAt = scene.focus ?? sqrt((target[0] - eye[0]) ** 2 + (target[1] - eye[1]) ** 2 + (target[2] - eye[2]) ** 2);
+  const pupil = scene.lens / max(0.7, scene.aperture) / 2;
+
+  return {
+    width,
+    height,
+    things: P.length,
+    /**
+     * Adds `count` light paths to each pixel of some rows.
+     * @returns {Float32Array} ten numbers a pixel: light, surface colour, direction and distance
+     */
+    rows(y0, y1, count, round = 0) {
+      const out = new Float32Array((y1 - y0) * width * 10);
+      for (let py = y0; py < y1; py++) {
+        for (let px = 0; px < width; px++) {
+          const at = ((py - y0) * width + px) * 10;
+          for (let k = 0; k < count; k++) {
+            seed = Math.imul(px * 1973 + py * 9277 + (round * 4099 + k) * 26699, 0x9e3779b1) | 1;
+            random();
+            const n = round * count + k;
+            const u = ((px + ((n * 0.7548776662 + random() * 0.6) % 1)) / width) * 2 - 1;
+            const w = 1 - ((py + ((n * 0.5698402909 + random() * 0.6) % 1)) / height) * 2;
+            const dir = [0, 1, 2].map((i) => ahead[i] + right[i] * u * hw + top[i] * w * hh);
+            const r = pupil * sqrt(random());
+            const t = 2 * PI * random();
+            const [lx, ly] = [r * cos(t), r * sin(t)];
+            const start = [0, 1, 2].map((i) => eye[i] + right[i] * lx + top[i] * ly);
+            const v = unit([0, 1, 2].map((i) => eye[i] + dir[i] * sharpAt - start[i]));
+            const c = follow(start[0], start[1], start[2], v, 7);
+            // One lucky path must not leave a white dot.
+            const peak = max(c[0], c[1], c[2]);
+            const cap = 40 + 8 * max(guide.color[0], guide.color[1], guide.color[2]) * (sun[1] + 5);
+            const keep = peak > cap ? cap / peak : 1;
+            for (let i = 0; i < 3; i++) {
+              out[at + i] += Number.isFinite(c[i]) ? c[i] * keep : 0;
+              out[at + 3 + i] += guide.color[i];
+              out[at + 6 + i] += guide.n[i];
+            }
+            out[at + 9] += min(guide.z, 1e4);
+          }
+        }
+      }
+      return out;
+    },
+  };
+}
+
+/** Smooths grain without blurring edges: neighbours count when they lie on the same surface. */
+export function clean(light, width, height, samples) {
+  const N = width * height;
+  let c = new Float32Array(N * 3);
+  const albedo = new Float32Array(N * 3);
+  const n = new Float32Array(N * 3);
+  const z = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    for (let k = 0; k < 3; k++) {
+      albedo[i * 3 + k] = light[i * 10 + 3 + k] / samples;
+      c[i * 3 + k] = Math.log1p(light[i * 10 + k] / samples / max(0.02, albedo[i * 3 + k]));
+      n[i * 3 + k] = light[i * 10 + 6 + k] / samples;
+    }
+    z[i] = light[i * 10 + 9] / samples;
+  }
+  if (samples < 256) {
+    // A lone pixel much brighter than all of its neighbours is a stray path, not a detail.
+    const old = c.slice();
+    const bright = (i) => old[i * 3] + old[i * 3 + 1] + old[i * 3 + 2];
+    for (let y = 1; y + 1 < height; y++) {
+      for (let x = 1; x + 1 < width; x++) {
+        const i = y * width + x;
+        const around = [i - width - 1, i - width, i - width + 1, i - 1, i + 1, i + width - 1, i + width, i + width + 1].map(bright).sort((a, b) => b - a);
+        const k = (around[2] * 1.15 + 0.01) / bright(i);
+        if (k < 1) for (let q = 0; q < 3; q++) c[i * 3 + q] = old[i * 3 + q] * k;
+      }
+    }
+  }
+  const kernel = [0.375, 0.25, 0.0625];
+  const passes = samples >= 256 ? 1 : samples >= 64 ? 3 : 5;
+  for (let p = 0; p < passes; p++) {
+    const gap = 1 << p;
+    const next = new Float32Array(N * 3);
+    const tight = (samples >= 64 ? 0.35 : 0.8) / (p + 1);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = y * width + x;
+        const sum = [0, 0, 0];
+        let all = 0;
+        // Wide steps are shifted a little at every pixel, or their grid would show.
+        const wob = gap > 1 ? (gap >> 1) : 0;
+        const [sx, sy] = wob ? [(Math.imul(x * 73 + y * 151 + p * 31, 0x9e3779b1) >>> 16) % (wob * 2 + 1) - wob, (Math.imul(x * 179 + y * 83 + p * 57, 0x85ebca6b) >>> 16) % (wob * 2 + 1) - wob] : [0, 0];
+        for (let b = -2; b <= 2; b++) {
+          const yy = y + b * gap + (b ? sy : 0);
+          if (yy < 0 || yy >= height) continue;
+          for (let a = -2; a <= 2; a++) {
+            const xx = x + a * gap + (a ? sx : 0);
+            if (xx < 0 || xx >= width) continue;
+            const j = yy * width + xx;
+            const dn = max(0, n[i * 3] * n[j * 3] + n[i * 3 + 1] * n[j * 3 + 1] + n[i * 3 + 2] * n[j * 3 + 2]);
+            const wn = z[i] > 9000 ? (z[j] > 9000 ? 1 : 0) : dn ** 48;
+            const wz = exp(-abs(z[i] - z[j]) / (0.012 * z[i] * gap + 1e-3));
+            const dc = abs(c[i * 3] - c[j * 3]) + abs(c[i * 3 + 1] - c[j * 3 + 1]) + abs(c[i * 3 + 2] - c[j * 3 + 2]);
+            const w = kernel[abs(a)] * kernel[abs(b)] * wn * wz * exp(-dc / tight) + (a === 0 && b === 0 ? 1e-6 : 0);
+            for (let k = 0; k < 3; k++) sum[k] += c[j * 3 + k] * w;
+            all += w;
+          }
+        }
+        for (let k = 0; k < 3; k++) next[i * 3 + k] = sum[k] / all;
+      }
+    }
+    c = next;
+  }
+  for (let i = 0; i < N * 3; i++) c[i] = Math.expm1(c[i]) * max(0.02, albedo[i]);
+  return c;
+}
+
+/** Exposes and develops linear light into a picture, the same way the real-time renderer does. */
+export function develop(light, width, height, stops = 0) {
+  const N = width * height;
+  let sum = 0;
+  let all = 0;
+  for (let y = 0; y < 48; y++) {
+    for (let x = 0; x < 48; x++) {
+      const i = min(N - 1, floor(((y + 0.5) / 48) * height) * width + floor(((x + 0.5) / 48) * width)) * 3;
+      const [u, v] = [(x + 0.5) / 48 - 0.5, 0.58 - (y + 0.5) / 48];
+      const w = 1 - 0.75 * sqrt((u * 1.3) ** 2 + (v * 1.2) ** 2);
+      sum += Math.log2(max(1e-7, light[i] * 0.2126 + light[i + 1] * 0.7152 + light[i + 2] * 0.0722)) * w;
+      all += w;
+    }
+  }
+  const mid = sum / all;
+  const ev = (0.2 / 2 ** mid) * 2 ** min(0.6, max(-2.2, (mid - 1) * 0.16)) * 2 ** stops;
+  const out = new Uint8ClampedArray(N * 4);
+  for (let i = 0; i < N; i++) {
+    const [u, v] = [((i % width) + 0.5) / width - 0.5, (floor(i / width) + 0.5) / height - 0.5];
+    const k = ev * (1 - (u * u + v * v) * 0.42);
+    const c = film(light[i * 3] * k, light[i * 3 + 1] * k, light[i * 3 + 2] * k);
+    for (let j = 0; j < 3; j++) out[i * 4 + j] = c[j] * 255;
+    out[i * 4 + 3] = 255;
+  }
+  return out;
+}
+function film(r, g, b) {
+  const curve = (x) => {
+    const v = min(1, max(0, (Math.log2(max(x, 1e-10)) + 12.47393) / 16.499999));
+    const [x2, x4] = [v * v, v ** 4];
+    return 15.5 * x4 * x2 - 40.14 * x4 * v + 31.96 * x4 - 6.868 * x2 * v + 0.4298 * x2 + 0.1191 * v - 0.00232;
+  };
+  let [x, y, z] = [
+    curve(0.842479062253094 * r + 0.0784335999999992 * g + 0.0792237451477643 * b),
+    curve(0.0423282422610123 * r + 0.878468636469772 * g + 0.0791661274605434 * b),
+    curve(0.0423756549057051 * r + 0.0784336 * g + 0.879142973793104 * b),
+  ].map((v) => max(0, v) ** 1.12);
+  const l = x * 0.2126 + y * 0.7152 + z * 0.0722;
+  [x, y, z] = [x, y, z].map((v) => l + (v - l) * 1.14);
+  return [
+    1.19687900512017 * x - 0.0980208811401368 * y - 0.0990297440797205 * z,
+    -0.0528968517574562 * x + 1.15190312990417 * y - 0.0989611768448433 * z,
+    -0.0529716355144438 * x - 0.0980434501171241 * y + 1.15107367264116 * z,
+  ].map((v) => min(1, max(0, v)));
+}
