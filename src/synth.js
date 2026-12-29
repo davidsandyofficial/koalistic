@@ -123,6 +123,48 @@ export function boom(energy, { rate = RATE } = {}) {
   return level(out, 0.95);
 }
 
+/** Thunder from so many metres away: a crack close by, a long roll from afar. */
+export function thunder(distance, { rate = RATE } = {}) {
+  const far = Math.min(1, distance / 6000);
+  const long = 2.6 + 4.5 * far;
+  const out = new Float32Array(Math.ceil(long * rate));
+  const next = noiseFrom(613);
+  // The bolt is kilometres long, so its sound comes in claps from nearer and farther parts of it.
+  const claps = Array.from({ length: 11 }, (_, i) => ({ at: i === 0 ? 0 : (Math.abs(next()) ** 1.4) * long * 0.62, size: i === 0 ? 1 : 0.25 + 0.6 * Math.abs(next()) }));
+  const cut = 0.004 + 0.5 * Math.exp(-distance / 260) + 0.03 * Math.exp(-distance / 2200);
+  let [a, b] = [0, 0];
+  for (let i = 0; i < out.length; i++) {
+    const t = i / rate;
+    let loud = 0;
+    for (const c of claps) if (t >= c.at) loud += c.size * Math.exp(-(t - c.at) * (1.3 + 7 * (1 - far))) * Math.min(1, (t - c.at) * (30 + 900 * (1 - far)));
+    a += (next() - a) * cut;
+    b += (a - b) * Math.min(1, cut * 2.4);
+    out[i] = b * loud * Math.min(1, (long - t) * 1.2);
+  }
+  return level(out, 0.95);
+}
+
+/** Steady rain, as a loop: thousands of small taps over a hiss. */
+export function rainfall(heavy, { rate = RATE } = {}) {
+  const N = Math.round(rate * 2.4);
+  const next = noiseFrom(77);
+  const out = new Float32Array(N);
+  let [low, deep] = [0, 0];
+  for (let i = 0; i < N; i++) {
+    const x = next();
+    low += (x - low) * 0.35;
+    deep += (low - deep) * 0.02;
+    out[i] = (low - deep) * 0.35;
+  }
+  for (let k = 0; k < 260 + 900 * heavy; k++) {
+    const at = Math.floor(Math.abs(next()) * (N - 900));
+    const f = 1800 + 4200 * Math.abs(next());
+    const loud = 0.12 + 0.5 * Math.abs(next()) ** 4;
+    for (let j = 0; j < 800; j++) out[at + j] += Math.sin((TAU * f * j) / rate) * Math.exp(-j / (rate * 0.0022)) * loud;
+  }
+  return seam(level(out, 0.6), Math.round(rate * 0.15));
+}
+
 /** The hiss and rumble of sliding or rolling on a surface, as a loop. */
 export function scrape(m, { rate = RATE } = {}) {
   const N = Math.round(rate * 1.6);

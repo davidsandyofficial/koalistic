@@ -7,7 +7,7 @@ import { layOf, makeMesh } from './mesh.js';
 import { originOf } from './scene.js';
 import { PROGRAMS } from './shaders.js';
 import { shapeKey } from './shapes.js';
-import { PUFF, SKY_H, SKY_W, cloudBlock, mainLight, makeSky, warmth } from './sky.js';
+import { PUFF, SKY_H, SKY_W, cloudBlock, cloudWind, mainLight, makeSky, stormOf, sunThrough, warmth } from './sky.js';
 import { surveyOf } from './land.js';
 import { growPattern } from './textures.js';
 import { createScatter } from './scatter.js';
@@ -17,9 +17,9 @@ const NEAR = 0.08;
 const DEEP = 260; // metres from near to far in every sun shadow map
 const DEEP_LAND = 900; // the same where there are hills, which need longer shadows
 const LEVELS = {
-  low: { tier: 0, shadow: 1024, texture: 256, shade: 3, blades: 100, scale: 0.85, shafts: 0, bloom: 5, focus: false, dome: [512, 256], vista: { size: 256, rings: 10 } },
-  medium: { tier: 1, shadow: 1536, texture: 512, shade: 4, blades: 220, scale: 1, shafts: 1, bloom: 6, focus: true, dome: [1024, 512], vista: { size: 512, rings: 9 } },
-  high: { tier: 2, shadow: 2048, texture: 512, shade: 6, blades: 360, scale: 1, shafts: 1, bloom: 6, focus: true, dome: [2048, 1024], vista: { size: 768, rings: 9 } },
+  low: { tier: 0, shadow: 1024, texture: 256, shade: 3, blades: 100, scale: 0.85, shafts: 0, bloom: 5, focus: false, dome: [1024, 512], vista: { size: 256, rings: 10 } },
+  medium: { tier: 1, shadow: 1536, texture: 512, shade: 4, blades: 220, scale: 1, shafts: 1, bloom: 6, focus: true, dome: [2048, 1024], vista: { size: 512, rings: 9 } },
+  high: { tier: 2, shadow: 2048, texture: 512, shade: 6, blades: 360, scale: 1, shafts: 1, bloom: 6, focus: true, dome: [3072, 1536], vista: { size: 768, rings: 9 } },
 };
 const NEAR_LAND = new Set(['forward', 'grass', 'glass', 'water', 'puffs']); // programs that hills can shade
 export const qualityNames = Object.keys(LEVELS);
@@ -587,24 +587,35 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
     gl.framebufferTexture2D(G.FRAMEBUFFER, G.COLOR_ATTACHMENT0, G.TEXTURE_2D, env, i);
     return f;
   });
-  const soft = texture(64, 64, G.RGBA16F, { wrap: G.REPEAT }); // sky light above, glow of the air below
+  const SOFT = 128;
+  const soft = texture(SOFT, SOFT, G.RGBA16F, { wrap: G.REPEAT }); // sky light above, glow of the air below, and shadows of clouds in its fourth number
   const softTo = target([soft]);
 
-  function updateSky(scene) {
+  let drift = [0, 0]; // how far the clouds have gone
+  let slice = 0; // the dome is painted a strip at a time, so that clouds can move on every phone
+  let painting = null;
+  const STRIPS = 30;
+  function updateSky(scene, dt, eye) {
     const { height, bearing } = scene.sun;
     const land = scene.bodies.find((b) => b.shape.kind === 'terrain' || b.shape.kind === 'ground');
     const ground = scene.water && !land ? [0.03, 0.05, 0.06] : land ? (land.color ? linear(land.color) : look(land.material).base) : [0.18, 0.18, 0.17];
-    const same = sky && Math.abs(sky.height - height) < 0.0035 && Math.abs(sky.bearing - bearing) < 0.0035 && sky.haze === scene.haze && Math.abs(sky.clouds - scene.clouds) < 0.01 && sky.ground.every((v, i) => v === ground[i]);
-    if (same) return;
-    const made = makeSky({ height, haze: scene.haze, ground });
-    sky = { ...made, bearing, haze: scene.haze, clouds: scene.clouds, ground, light: mainLight(height, bearing, made.sun) };
-    // Clouds in front of the sun dim it.
-    const dim = 1 - 0.8 * Math.max(0, scene.clouds - 0.6) / 0.4;
-    sky.light.color = sky.light.color.map((v) => v * dim);
-    const data = new Float32Array(SKY_W * SKY_H * 4);
-    for (let i = 0; i < SKY_W * SKY_H; i++) data.set(made.table.subarray(i * 3, i * 3 + 3), i * 4);
-    holding(skyTable);
-    gl.texSubImage2D(G.TEXTURE_2D, 0, 0, 0, SKY_W, SKY_H, G.RGBA, G.FLOAT, data);
+    const storm = stormOf(scene);
+    const blow = cloudWind(scene.wind);
+    drift = drift.map((v, i) => v + blow[i] * dt);
+    const same = sky && Math.abs(sky.height - height) < 0.0035 && Math.abs(sky.bearing - bearing) < 0.0035 && Math.abs(sky.haze - scene.haze) < 0.05 && sky.ground.every((v, i) => v === ground[i]);
+    if (!same) {
+      const made = makeSky({ height, haze: scene.haze, ground });
+      const jump = !sky || Math.abs(sky.height - height) > 0.05 || Math.abs(sky.bearing - bearing) > 0.05;
+      sky = { ...made, bearing, height, haze: scene.haze, ground, full: mainLight(height, bearing, made.sun) };
+      const data = new Float32Array(SKY_W * SKY_H * 4);
+      for (let i = 0; i < SKY_W * SKY_H; i++) data.set(made.table.subarray(i * 3, i * 3 + 3), i * 4);
+      holding(skyTable);
+      gl.texSubImage2D(G.TEXTURE_2D, 0, 0, 0, SKY_W, SKY_H, G.RGBA, G.FLOAT, data);
+      if (jump) painting = null;
+    }
+    // Thick cloud lets little sun through.
+    const through = sunThrough(scene.clouds, storm);
+    sky.light = { ...sky.full, color: sky.full.color.map((v) => v * through) };
     if (!dome) {
       const [w, h] = level.dome;
       const t = texture(w, h, G.RGBA16F, { levels: 7, wrap: G.REPEAT });
@@ -612,22 +623,70 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
     }
     gl.disable(G.DEPTH_TEST);
     gl.disable(G.BLEND);
-    use('dome');
-    onto(dome.to, dome.w, dome.h);
-    bind('uPuff', puff, G.TEXTURE_3D);
-    skyUniforms();
-    set('uSunDir', sky.light.direction);
-    set('uSunColor', sky.light.color);
-    set('uCover', scene.clouds);
-    set('uSeed', 0.37);
-    triangle();
-    holding(dome.t);
-    gl.generateMipmap(G.TEXTURE_2D);
-    for (let i = 0; i <= ENV_LEVELS; i++) blurInto(envTo[i], [0, 0, 256 >> i, 128 >> i], dome.t, { rough: i / ENV_LEVELS });
-    blurInto(softTo, [0, 32, 64, 32], dome.t, { diffuse: 1 });
-    blurInto(softTo, [0, 0, 64, 32], dome.t, { rough: 0.35 });
-    turn = 0;
+    const now = [scene.clouds, storm, drift[0] + ground0(eye, 0), drift[1] + ground0(eye, 2)];
+    const strip = (from, to, all) => {
+      use('dome');
+      onto(dome.to, dome.w, dome.h);
+      bind('uPuff', puff, G.TEXTURE_3D);
+      skyUniforms();
+      set('uSunDir', sky.light.direction);
+      set('uSunColor', sky.full.color);
+      set('uSkyNow', all);
+      gl.enable(G.SCISSOR_TEST);
+      gl.scissor(0, from, dome.w, to - from);
+      triangle();
+      gl.disable(G.SCISSOR_TEST);
+    };
+    const rays = (i) => {
+      if (i <= ENV_LEVELS) blurInto(envTo[i], [0, 0, 256 >> i, 128 >> i], dome.t, { rough: i / ENV_LEVELS, finer: -Math.log2(dome.w / 1024) });
+      else {
+        gl.colorMask(true, true, true, false);
+        blurInto(softTo, [0, SOFT / 2, SOFT, SOFT / 2], dome.t, { diffuse: 1, finer: -Math.log2(dome.w / 1024) });
+        blurInto(softTo, [0, 0, SOFT, SOFT / 2], dome.t, { rough: 0.35, finer: -Math.log2(dome.w / 1024) });
+        gl.colorMask(true, true, true, true);
+      }
+    };
+    const leap = painting && (Math.hypot(now[2] - painting[2], now[3] - painting[3]) > 400 || Math.abs(now[0] - painting[0]) + Math.abs(now[1] - painting[1]) > 0.3);
+    if (!painting || leap) {
+      strip(0, dome.h, now);
+      holding(dome.t);
+      gl.generateMipmap(G.TEXTURE_2D);
+      for (let i = 0; i <= ENV_LEVELS + 1; i++) rays(i);
+      painting = now;
+      slice = 0;
+      turn = 0;
+    } else if (now[0] > 0.01 || !same) {
+      // The lower half has no clouds, so it only needs painting when the light changes.
+      const [low, tall] = [Math.floor(dome.h * 0.49), dome.h - Math.floor(dome.h * 0.49)];
+      if (slice === 0) painting = now;
+      if (slice < STRIPS) strip(low + Math.floor((tall * slice) / STRIPS), low + Math.floor((tall * (slice + 1)) / STRIPS), painting);
+      else if (slice === STRIPS) strip(0, low, painting);
+      else if (slice === STRIPS + 1) {
+        holding(dome.t);
+        gl.generateMipmap(G.TEXTURE_2D);
+      } else if (!vista || slice === STRIPS + 3 + ENV_LEVELS) rays(slice - STRIPS - 2);
+      slice = (slice + 1) % (STRIPS + 4 + ENV_LEVELS);
+    }
   }
+  const ground0 = (eye, i) => (vista ? eye[i] : 0); // only far travel moves the camera under the clouds
+
+  /** Where the shadows of the clouds lie, for endless land. */
+  let shadeAt = [0, 0, 1, 0];
+  function shadeClouds(scene, eye, eyeAt) {
+    if (!vista || scene.clouds < 0.02 || scene.sun.height < 0.03) return void (shadeAt = [0, 0, 1, 0]);
+    const across = 14000;
+    use('cloudShade');
+    onto(softTo, SOFT, SOFT);
+    bind('uPuff', puff, G.TEXTURE_3D);
+    set('uSkyNow', [scene.clouds, stormOf(scene), drift[0] + eyeAt[0], drift[1] + eyeAt[2]]);
+    set('uSunDir', sky.light.direction);
+    set('uShadeAt', [0, 0, across, 1]);
+    gl.colorMask(false, false, false, true);
+    triangle();
+    gl.colorMask(true, true, true, true);
+    shadeAt = [eye[0], eye[2], across, 1];
+  }
+
   function blurInto(to, box, from, { rough = 0, diffuse = 0, finer = 0 }) {
     use('prefilter');
     gl.bindFramebuffer(G.FRAMEBUFFER, to);
@@ -706,6 +765,92 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
       for (let i = 0; i < Math.min(24, speed * 3); i++) emit({ kind: 2, at, v: [r() * speed, Math.random() * speed * 0.7, r() * speed], life: 0.25 + Math.random() * 0.4, size: 0.009, hue: [1, 0.55, 0.2, 1], bright: 60, fall: 9.8, drag: 0.4 });
     }
   }
+  let wetness = -1;
+  let lying = -1; // snow
+  const RAIN_MOST = [2600, 5200, 9000];
+  function drawRain(scene, view, eye, S, roofs, s) {
+    use('rain');
+    const white = scene.snow > scene.rain;
+    set('uView', view);
+    set('uEye', eye);
+    set('uFall', [scene.wind[0] * 0.8, white ? -1.3 : -8.6, scene.wind[2] * 0.8]);
+    set('uRain', [Math.max(scene.rain, scene.snow), white ? 1 : 0, scene.time % 4096, RAIN_MOST[level.tier]]);
+    set('uScreen', [s.w, s.h]);
+    set('uSkyHidden', roofs ? 1 : 0);
+    set('uShadowView', S.flatMap((m) => [...m]));
+    set('uFlash', flash);
+    bind('uShadow', shadows.t, G.TEXTURE_2D_ARRAY, compare);
+    bind('uDiffuseSky', soft);
+    bind('uDepth', s.depthCopy);
+    gl.disable(G.CULL_FACE);
+    gl.disable(G.DEPTH_TEST);
+    gl.enable(G.BLEND);
+    gl.blendFunc(G.ONE, G.ONE_MINUS_SRC_ALPHA);
+    gl.bindVertexArray(emptyVao);
+    gl.drawArraysInstanced(G.TRIANGLE_STRIP, 0, 4, RAIN_MOST[level.tier]);
+  }
+
+  // Lightning: a jagged line, a flash that flickers two or three times, and light on everything.
+  let bolt = null;
+  let flash = [0, 0, 0, 0];
+  const emptyVao = gl.createVertexArray();
+  const boltVao = gl.createVertexArray();
+  const boltBuffer = gl.createBuffer();
+  gl.bindVertexArray(boltVao);
+  gl.bindBuffer(G.ARRAY_BUFFER, boltBuffer);
+  for (let i = 0; i < 2; i++) {
+    gl.enableVertexAttribArray(i);
+    gl.vertexAttribPointer(i, 4, G.FLOAT, false, 32, i * 16);
+    gl.vertexAttribDivisor(i, 1);
+  }
+  gl.bindVertexArray(null);
+  function strikeDown(e) {
+    const at = sub(e.at, ground);
+    const lines = [];
+    const jag = (a, b, bright, wild, depth) => {
+      if (depth === 0) return void lines.push(...a, bright, ...b, bright);
+      const m = a.map((v, i) => (v + b[i]) / 2 + r() * wild * (i === 1 ? 0.35 : 1));
+      jag(a, m, bright, wild * 0.52, depth - 1);
+      jag(m, b, bright, wild * 0.52, depth - 1);
+      if (depth > 3 && Math.random() < 0.55) {
+        const way = m.map((v, i) => v + (b[i] - a[i]) * some(0.3, 0.7) + r() * wild * 1.6);
+        jag(m, way, bright * 0.32, wild * 0.4, depth - 2);
+      }
+    };
+    const top = [at[0] + r() * 700, at[1] + 1100, at[2] + r() * 700];
+    jag(top, at, 1, 420, 7);
+    gl.bindBuffer(G.ARRAY_BUFFER, boltBuffer);
+    gl.bufferData(G.ARRAY_BUFFER, new Float32Array(lines), G.DYNAMIC_DRAW);
+    bolt = { at, count: lines.length / 8, age: 0, blinks: [0, some(0.07, 0.12), some(0.18, 0.3)] };
+  }
+  function strikeLight(dt) {
+    if (!bolt) return;
+    bolt.age += dt;
+    if (bolt.age > 0.75) {
+      bolt = null;
+      flash = [0, 0, 0, 0];
+      return;
+    }
+    const k = bolt.blinks.reduce((s, b, i) => s + (bolt.age >= b ? Math.exp(-(bolt.age - b) * 17) * [1, 0.6, 0.85][i] : 0), 0);
+    const [x, , z] = before ? sub(bolt.at, before.eye) : bolt.at;
+    const near = 26 / (1 + Math.hypot(x, z) / 700);
+    flash = [0.72 * k * near, 0.82 * k * near, 1.0 * k * near, Math.atan2(x, -z)];
+  }
+  function drawBolt(view, eye, s) {
+    use('bolt');
+    set('uView', view);
+    set('uEye', eye);
+    set('uScreen', [s.w, s.h]);
+    set('uFlash', flash);
+    bind('uDepth', s.depthCopy);
+    gl.disable(G.CULL_FACE);
+    gl.disable(G.DEPTH_TEST);
+    gl.enable(G.BLEND);
+    gl.blendFunc(G.ONE, G.ONE);
+    gl.bindVertexArray(boltVao);
+    gl.drawArraysInstanced(G.TRIANGLE_STRIP, 0, 4, bolt.count);
+  }
+
   const flashes = []; // light from explosions, which is gone in a moment
   const some = (from, to) => from + (to - from) * Math.random();
   /** Dust and chips from a thing that breaks, or the fire and smoke of an explosion. */
@@ -843,7 +988,7 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
     const move = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, ...by, 1];
     if (before) before = { ...before, eye: sub(before.eye, by), steady: times(before.steady, move), view: times(before.view, move), S: before.S.map((m) => times(m, move)) };
     for (const m of was.values()) [m[3], m[7], m[11]] = [m[3] - by[0], m[7] - by[1], m[11] - by[2]];
-    for (const p of [...puffs, ...flashes]) p.at = sub(p.at, by);
+    for (const p of [...puffs, ...flashes, ...(bolt ? [bolt] : [])]) p.at = sub(p.at, by);
   }
   const kit = { define: (name, sources) => extra.set(name, sources), use, set, bind, texture, triangle, target, holding, mark: (n) => (n === undefined ? unitNext : (unitNext = n)) };
 
@@ -856,7 +1001,13 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
     if (!size || size.w !== w || size.h !== h) resize(w, h);
     frame++;
     const dt = Math.min(0.1, seconds);
-    updateSky(scene);
+    updateSky(scene, dt, eyeAt);
+    shadeClouds(scene, eye, eyeAt);
+    // Things take a while to get wet, and longer to dry.
+    const soaked = Math.min(1, scene.rain * 1.6);
+    wetness = wetness < 0 ? soaked : wetness + (soaked - wetness) * (1 - Math.exp(-dt / (soaked > wetness ? 5 : 22)));
+    lying = lying < 0 ? scene.snow : lying + (scene.snow - lying) * (1 - Math.exp(-dt / 12));
+    strikeLight(dt);
     gather(scene, eye);
     moveParticles(scene, dt);
     const s = size;
@@ -1009,7 +1160,7 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
 
     // --- light
     const fogThick = scene.fog === null ? 0 : 3 / Math.max(1, scene.fog);
-    const airy = [0.000035 * scene.haze, 1 / 900, fogThick, level.shafts && scene.sun.height > -0.02 ? 1 : 0];
+    const airy = [0.000035 * (scene.haze + 30 * scene.rain + 45 * scene.snow), 1 / 900, fogThick, level.shafts && scene.sun.height > -0.02 ? 1 : 0];
     const lit = () => {
       shared();
       skyUniforms();
@@ -1035,6 +1186,9 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
       set('uSkyHidden', roofs ? 1 : 0);
       set('uScreen', [w, h]);
       set('uAir', airy);
+      set('uWeather', [wetness, scene.rain, lying, scene.time % 1000]);
+      set('uFlash', flash);
+      set('uShadeAt', shadeAt);
       set('uWaterLevel', scene.water ? scene.water.level : -1e6);
       set('uLamps', lamps.length);
       set('uLampShadow', spotAt);
@@ -1063,6 +1217,7 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
     set('uAir', airy);
     set('uMoon', light.moon ? 1 : 0);
     set('uTime', scene.time);
+    set('uFlash', flash);
     triangle();
     gl.enable(G.DEPTH_TEST);
     gl.enable(G.CULL_FACE);
@@ -1122,6 +1277,8 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
       gl.depthMask(false);
     }
     if (puffs.length) drawPuffs(scene, lit, eye, looking);
+    if (bolt && flash[0] + flash[1] > 0) drawBolt(view, eye, s);
+    if (scene.rain > 0.01 || scene.snow > 0.01) drawRain(scene, view, eye, S, roofs, s);
     gl.disable(G.BLEND);
     gl.disable(G.DEPTH_TEST);
     gl.disable(G.CULL_FACE);
@@ -1333,6 +1490,7 @@ export function createRenderer(canvas, { find, models = new Map(), quality = 'me
     render,
     strike,
     burst,
+    strikeDown,
     gl,
     get quality() {
       return qualityNames.find((n) => LEVELS[n] === level);

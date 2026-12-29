@@ -209,6 +209,7 @@ export const actions = {
   drive: (S, o, torque) => S.world.physics.control(S.world.memory, o.j, SLOTS.drive, torque),
   brake: (S, o, torque) => S.world.physics.control(S.world.memory, o.j, SLOTS.brake, Math.max(0, torque)),
   cut: (S, o) => S.world.physics.control(S.world.memory, o.j, SLOTS.cut, 1),
+  lightning: (S, at) => S.events.push({ do: 'lightning', at }),
   play: (S, sound, volume = 1, pitch = 1) => S.events.push({ do: 'play', sound, volume, pitch }),
   play_at: (S, sound, at, volume = 1, pitch = 1) => S.events.push({ do: 'play', sound, at, volume, pitch }),
   stop: (S, sound) => S.events.push({ do: 'stop', sound }),

@@ -406,6 +406,7 @@ export function playGame(home, program, { models, loadFile, connect, seed, quali
     } else sim.step(inputs);
     audio.events(sim.events);
     for (const e of sim.events) {
+      if (e.do === 'lightning') renderer?.strikeDown(e);
       if (e.do !== 'break' && e.do !== 'blast') continue;
       renderer?.burst(e);
       // Big hits close by shake the camera.

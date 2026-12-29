@@ -280,3 +280,40 @@ export function puffAt(x, y, z) {
   const m = (p, q, t) => p + (q - p) * t;
   return m(m(m(at(0, 0, 0), at(1, 0, 0), a), m(at(0, 1, 0), at(1, 1, 0), a), c), m(m(at(0, 0, 1), at(1, 0, 1), a), m(at(0, 1, 1), at(1, 1, 1), a), c), d) / 255;
 }
+
+/**
+ * How much cloud there is at a place, from 0 to 1. The live picture does the same sums on the
+ * graphics card (see CLOUDS in shaders.js).
+ */
+export function cloudAt([x, y, z], cover, storm, drift, fine) {
+  const mix = (a, b, t) => a + (b - a) * t;
+  const step = (a, b, v) => {
+    const t = clamp01((v - a) / (b - a));
+    return t * t * (3 - 2 * t);
+  };
+  const [base, deep] = cloudLayer(storm);
+  const h = (y - base) / deep;
+  if (h < 0 || h > 1) return 0;
+  const [a, c] = [x + drift[0] + 700, z + drift[1] + 300];
+  const puff = (k, o = 0) => puffAt(a / k + o, y / k + o, c / k + o);
+  const region = puffAt(a / 31000, 5000 / 31000, c / 31000) - 0.42;
+  const n = puff(7900) * 0.66 + puff(2900, 0.3) * 0.34;
+  const full = cover + region * 0.9 * (1 - cover);
+  const tall = mix(0.55, 1, clamp01(full + region));
+  const shape = step(0, 0.07, h) * step(tall, tall * 0.35, h);
+  const d = clamp01((n * (0.62 + 0.38 * shape) - mix(0.72, 0.28, full)) * 3.6) * shape;
+  if (!fine || d <= 0) return d * 0.75;
+  let e = step(0.18, 0.78, puff(1150, 0.7) * 0.5 + puff(390) * 0.3 + puff(125, 0.2) * 0.2);
+  e = mix(1 - e, e, clamp01(h * 5));
+  const bite = (1 - e) * 0.72 * (1 - 0.4 * d);
+  return clamp01(((d - bite) / (1 - bite)) * 1.5);
+}
+/** How strongly the sun and the open sky light up a cloud. */
+export const [CLOUD_SUN, CLOUD_SKY] = [4.4, 0.36];
+/** Where the clouds begin, and how deep they are, in metres. */
+export const cloudLayer = (storm) => [1350 - 650 * storm, 1500 + 1100 * storm];
+/** The clouds' share of the sun: thick weather lets little of it through. */
+export const sunThrough = (cover, storm) => (1 - 0.82 * clamp01((cover - 0.55) / 0.45) ** 1.5) * (1 - 0.75 * storm);
+/** How fast the clouds go by, in metres a second. */
+export const cloudWind = (wind) => [6 + wind[0] * 1.6, 2 + wind[2] * 1.6];
+export const stormOf = ({ rain, snow }) => clamp01(Math.max(rain, snow * 0.6) * 1.15);

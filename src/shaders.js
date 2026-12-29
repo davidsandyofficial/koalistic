@@ -1,6 +1,7 @@
 // The programs that run on the graphics card. All light is in kilolux and linear colour until
 // the last step, which exposes and develops the picture the way a camera would.
 
+import { CLOUD_SKY, CLOUD_SUN } from './sky.js';
 import { LAND_LIGHT, LAND_LOOKUP, LAND_VERTEX } from './vista.js';
 
 const HEAD = `#version 300 es
@@ -47,54 +48,91 @@ void main() { vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); vUV = p; g
 
 // --- the sky dome: clear sky plus clouds, painted once and reused --------------------------
 
+/**
+ * How much cloud there is at a place, from 0 to 1. Big lumps make the clouds, and finer ones
+ * eat into them: in billows at the top and in wisps underneath. The deeper the weather, the
+ * lower the clouds and the more they run together. sky.js holds the same sums for photographs.
+ */
+const CLOUDS = `
+uniform sampler3D uPuff;
+uniform vec4 uSkyNow; // cover, storm, and how far the clouds have drifted, in metres
+float puff(vec3 p) { return texture(uPuff, p).r; }
+vec2 cloudLayer() { return vec2(mix(1350.0, 700.0, uSkyNow.y), mix(1500.0, 2600.0, uSkyNow.y)); }
+float cover(vec3 p, bool fine) {
+  vec2 layer = cloudLayer();
+  float h = (p.y - layer.x) / layer.y;
+  if (h < 0.0 || h > 1.0) return 0.0;
+  vec3 q = p + vec3(uSkyNow.z + 700.0, 0.0, uSkyNow.w + 300.0);
+  float region = puff(vec3(q.x, 5000.0, q.z) / 31000.0) - 0.42; // clear patches and crowded ones
+  float n = puff(q / 7900.0) * 0.66 + puff(q / 2900.0 + 0.3) * 0.34;
+  float full = uSkyNow.x + region * 0.9 * (1.0 - uSkyNow.x);
+  float tall = mix(0.55, 1.0, clamp(full + region, 0.0, 1.0)); // only thick clouds tower
+  float shape = smoothstep(0.0, 0.07, h) * smoothstep(tall, tall * 0.35, h);
+  float d = n * (0.62 + 0.38 * shape) - mix(0.72, 0.28, full);
+  d = clamp(d * 3.6, 0.0, 1.0) * shape;
+  if (!fine || d <= 0.0) return d * 0.75;
+  // Billows on billows: each size of lump eats into the one before.
+  float e = puff(q / 1150.0 + 0.7) * 0.5 + puff(q / 390.0 + vec3(0.0, uSkyNow.z * 0.0001, 0.0)) * 0.3 + puff(q / 125.0 + 0.2) * 0.2;
+  e = smoothstep(0.18, 0.78, e);
+  e = mix(1.0 - e, e, clamp(h * 5.0, 0.0, 1.0));
+  float bite = (1.0 - e) * 0.72 * (1.0 - 0.4 * d);
+  return clamp((d - bite) / (1.0 - bite) * 1.5, 0.0, 1.0);
+}
+`;
+
 const DOME = `${HEAD}${PI}
 in vec2 vUV;
 out vec4 color;
-uniform sampler3D uPuff;
 uniform vec3 uSunDir, uSunColor;
-uniform float uCover, uSeed;
-${SKY}
-float cover(vec3 p, bool fine) {
-  float h = (p.y - 1300.0) / 1500.0;
-  if (h < 0.0 || h > 1.0) return 0.0;
-  vec3 q = p + vec3(uSeed * 900.0, 0.0, uSeed * 500.0);
-  float n = texture(uPuff, q / 9000.0).r * 0.62 + texture(uPuff, q / 3100.0 + 0.3).r * 0.26;
-  if (fine) n += texture(uPuff, q / 900.0 + 0.7).r * 0.09 + texture(uPuff, q / 310.0).r * 0.05;
-  else n += 0.065;
-  float round_ = smoothstep(0.0, 0.18, h) * smoothstep(1.0, 0.35, h);
-  float edge = mix(0.78, 0.40, uCover);
-  return clamp((n * (0.72 + 0.28 * round_) - edge) * 7.0, 0.0, 1.0) * round_;
-}
+${SKY}${CLOUDS}
 float phase(float c, float g) { return (1.0 - g * g) / (4.0 * PI * pow(1.0 + g * g - 2.0 * g * c, 1.5)); }
 void main() {
   vec3 d = domeDir(vUV);
   vec3 sky = clearSky(d);
   float through = 1.0;
   vec3 light = vec3(0.0);
-  if (uCover > 0.01 && d.y > 0.015) {
-    float t0 = 1300.0 / d.y, t1 = min(2800.0 / d.y, t0 + 14000.0);
-    const int N = 40;
+  if (uSkyNow.x > 0.01 && d.y > 0.012) {
+    vec2 layer = cloudLayer();
+    // The world is round, so far clouds sink towards the horizon.
+    float R = 6.36e6;
+    float b = d.y * R;
+    float t0 = sqrt(b * b + 2.0 * R * layer.x) - b, t1 = min(sqrt(b * b + 2.0 * R * (layer.x + layer.y)) - b, t0 + 16000.0);
+    const int N = 56;
     float len = (t1 - t0) / float(N);
     float c = dot(d, uSunDir);
-    float ph = mix(phase(c, 0.75), phase(c, -0.2), 0.45) + 0.06 * phase(c, 0.96);
-    vec3 above = clearSky(vec3(0.0, 1.0, 0.0)) * 1.4 + clearSky(normalize(vec3(uSunDir.x, 0.3, uSunDir.z))) * 0.35;
-    float start = fract(sin(dot(vUV, vec2(127.1, 311.7))) * 43758.5);
-    for (int i = 0; i < N && through > 0.02; i++) {
-      vec3 p = d * (t0 + (float(i) + start) * len);
+    vec3 above = clearSky(vec3(0.0, 1.0, 0.0)) * 1.2 + clearSky(normalize(vec3(uSunDir.x, 0.3, uSunDir.z))) * 0.35;
+    vec3 below = clearSky(vec3(0.0, -1.0, 0.0));
+    float start = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    float mean = 0.0, weight = 0.0;
+    float thick = mix(0.028, 0.05, uSkyNow.y);
+    for (int i = 0; i < N && through > 0.01; i++) {
+      float t = t0 + (float(i) + start) * len;
+      vec3 p = d * t; p.y += t * t / (2.0 * R) * (1.0 - d.y * d.y);
       float s = cover(p, true);
-      if (s <= 0.001) continue;
-      float shade = 0.0;
-      for (int k = 1; k <= 5; k++) shade += cover(p + uSunDir * 95.0 * float(k * k) * 0.45, false) * (float(2 * k - 1) * 0.45);
-      float sun = exp(-shade * 1.9) * 0.75 + exp(-shade * 0.35) * 0.25;
-      float h = clamp((p.y - 1300.0) / 1500.0, 0.0, 1.0);
-      vec3 l = uSunColor * sun * ph * 1.5 + above * (0.25 + 0.75 * h) * 0.32;
-      float a = 1.0 - exp(-s * len * 0.017);
+      if (s <= 0.002) continue;
+      float shade = 0.0, step_ = 45.0, from = 0.0;
+      for (int k = 0; k < 6; k++) { from += step_; shade += cover(p + uSunDir * from, k < 2) * step_; step_ *= 1.75; }
+      shade *= thick;
+      // Light that has bounced inside the cloud many times spreads out and reaches deeper.
+      float sun = 0.0, a_ = 1.0, b_ = 1.0, g_ = 1.0;
+      for (int k = 0; k < 4; k++) { sun += a_ * exp(-shade * b_) * mix(phase(c, 0.82 * g_), phase(c, -0.18 * g_), 0.28); a_ *= 0.62; b_ *= 0.3; g_ *= 0.55; }
+      float h = clamp((p.y - layer.x) / layer.y, 0.0, 1.0);
+      float powder = mix(1.0, 1.0 - exp(-s * 5.0), 0.55 * clamp(0.6 - c * 0.6, 0.0, 1.0));
+      vec3 l = uSunColor * sun * ${CLOUD_SUN.toFixed(3)} * powder + above * (0.16 + 0.84 * sqrt(h)) * ${CLOUD_SKY.toFixed(3)} * mix(1.0, 0.55, uSkyNow.y) + below * (1.0 - h) * 0.2;
+      float a = 1.0 - exp(-s * len * thick * 0.75);
       light += through * a * l;
+      mean += through * a * t; weight += through * a;
       through *= 1.0 - a;
     }
     // Far clouds fade into the air between.
-    float far = exp(-t0 / 26000.0);
-    light = mix(sky * (1.0 - through), light, far);
+    if (weight > 0.0) light = mix(sky * (1.0 - through), light, exp(-(mean / weight) / 30000.0));
+    // Thin ice clouds, very high up, drawn out by the wind.
+    float q = 9000.0 / (d.y + 0.06);
+    vec2 w = d.xz * q / 1000.0 + uSkyNow.zw * 0.0004;
+    float streak = puff(vec3(w.x * 0.021 + w.y * 0.012, 0.3, w.y * 0.11)) * 0.6 + puff(vec3(w.x * 0.075, 0.6, w.y * 0.29 + w.x * 0.05)) * 0.4;
+    float ice = smoothstep(0.5, 0.95, streak + 0.12 * uSkyNow.x) * 0.45 * smoothstep(0.02, 0.2, d.y) * (1.0 - uSkyNow.y);
+    vec3 pale = (uSunColor * (phase(c, 0.7) + 0.06) * 0.9 + above * 0.3) * ice;
+    light += through * pale; through *= 1.0 - ice * 0.7;
   }
   color = vec4(sky * through + light, through);
 }`;
@@ -421,6 +459,7 @@ void blend(inout vec3 color, inout vec3 b, inout vec3 o, int i, vec3 n, float fa
   vec3 c2, b2, o2; ground(i, n, far, sides, c2, b2, o2);
   color = mix(color, c2, share); b = mix(b, b2, share); o = mix(o, o2, share);
 }
+vec3 gFlat;
 Surface surface() {
   Surface s; s.glow = vec3(0.0); s.metal = 0.0;
   vec4 a = textureLod(uLandB, vec3(vWorld.xz * uRing[vRing].x + uRing[vRing].yz, float(vRing)), 0.0);
@@ -482,6 +521,10 @@ Surface surface() {
     if (onRoad) { color = c2; b = b2; o = o2; }
     else { color = mix(color, c2, share); b = mix(b, b2, share); o = mix(o, o2, share); }
   }
+  gFlat = n;
+#ifdef WEATHER
+  gPools = smoothstep(0.3, -0.2, over);
+#endif
   s.color = min(color, vec3(0.97));
   s.normal = normalize(n + b * mix(1.0, 0.75, smoothstep(300.0, 6000.0, far)));
   s.rough = o.x;
@@ -510,6 +553,9 @@ uniform vec4 uLampColor[12];
 uniform vec4 uLampDir[12];
 uniform float uLampShadow; // which lamp has the shadow map, or -1
 uniform vec3 uEyeAt;
+uniform vec4 uWeather; // how wet things are, how hard it rains, how much snow lies, seconds
+uniform vec4 uFlash; // light of a lightning flash, and where from (bearing)
+uniform vec4 uShadeAt; // the middle of the map of cloud shadows, metres across, and 1 if there is one
 uniform float uRolling; // 1 for land, whose flat triangles would otherwise shade themselves
 
 #ifdef LAND
@@ -520,8 +566,8 @@ float smithV(float nv, float nl, float a) { float a2 = a * a; return 0.5 / max(1
 vec3 fresnel(vec3 f0, float c) { float x = 1.0 - c, x2 = x * x; return f0 + (clamp(50.0 * dot(f0, vec3(0.333)), 0.0, 1.0) - f0) * x2 * x2 * x; }
 vec2 envShare(float rough, float nv) { vec4 r = rough * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04); float a = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y; return vec2(-1.04, 1.04) * a + r.zw; }
 /** Light from the whole sky on a surface facing n. The other half of that picture holds the glow of the air. */
-vec3 skyOn(vec3 n) { vec2 uv = domeUV(n); return textureLod(uDiffuseSky, vec2(uv.x, 0.5 + 0.5 * clamp(uv.y, 0.016, 0.984)), 0.0).rgb; }
-vec3 airGlow(vec3 d) { vec2 uv = domeUV(d); return textureLod(uDiffuseSky, vec2(uv.x, 0.5 * clamp(uv.y, 0.016, 0.984)), 0.0).rgb; }
+vec3 skyOn(vec3 n) { vec2 uv = domeUV(n); return textureLod(uDiffuseSky, vec2(uv.x, 0.5 + 0.5 * clamp(uv.y, 0.016, 0.984)), 0.0).rgb + uFlash.rgb * (0.45 + 0.55 * max(0.0, dot(n, vec3(sin(uFlash.w) * 0.8, 0.6, -cos(uFlash.w) * 0.8)))); }
+vec3 airGlow(vec3 d) { vec2 uv = domeUV(d); return textureLod(uDiffuseSky, vec2(uv.x, 0.5 * clamp(uv.y, 0.016, 0.984)), 0.0).rgb + uFlash.rgb * 0.3; }
 vec3 envAt(vec3 d, float rough) { return textureLod(uEnv, domeUV(d), rough * uEnvLevels).rgb; }
 
 vec2 disk(int i, int n, float turn) { float r = sqrt((float(i) + 0.5) / float(n)), a = float(i) * 2.399963 + turn; return r * vec2(cos(a), sin(a)); }
@@ -578,6 +624,55 @@ float open_(vec3 p, vec3 n, float turn) {
   float sum = 0.0;
   for (int i = 0; i < 12; i++) sum += texture(uShadow, vec4(c.xy + disk(i, 12, turn) * 0.05 * (0.25 + 0.75 * float(i) / 12.0), 4.0, c.z));
   return mix(0.06, 1.0, sum / 12.0);
+}
+
+/** The share of the sun that the clouds let through to a place, from a map of their shadows. */
+float cloudShade(vec3 p) {
+  if (uShadeAt.w < 0.5) return 1.0;
+  vec2 g = (p.xz - uSunDir.xz / max(uSunDir.y, 0.08) * p.y - uShadeAt.xy) / uShadeAt.z;
+  float edge = max(abs(g.x), abs(g.y));
+  return mix(textureLod(uDiffuseSky, g + 0.5, 0.0).a, 0.75, smoothstep(0.42, 0.49, edge));
+}
+/** Rings that drops make in standing water, as a slope. */
+vec2 rings(vec2 p, float t, float rain) {
+  vec2 sum = vec2(0.0);
+  for (int i = 0; i < 3; i++) {
+    vec2 q = p * (3.2 + 2.3 * float(i)) + float(i) * 17.3, c = floor(q);
+    float h = hash2(c + float(i) * 31.0);
+    if (h > rain) continue;
+    float age = fract(t * (0.9 + h) + h * 91.0);
+    float turn = floor(t * (0.9 + h) + h * 91.0);
+    vec2 d = q - c - 0.5 - (vec2(hash2(c + turn), hash2(c - turn + 9.2)) - 0.5) * 0.5;
+    float r = length(d), w = r - age * 0.45;
+    sum += d / max(r, 1e-3) * sin(w * 55.0) * exp(-w * w * 420.0) * (1.0 - age) * smoothstep(0.5, 0.4, r);
+  }
+  return sum;
+}
+float gPools = 1.0; // whether water can stand here
+/** Wets or whitens what lies under the open sky. trace.js does the same for photographs. */
+void weather(inout Surface s, vec3 p, vec3 lie_, float jitter) {
+  if (uWeather.x + uWeather.z < 0.002) return;
+  float up = lie_.y, open = 1.0, far = distance(uEyeAt, p);
+  if (uSkyHidden > 0.5) {
+    vec3 c = (uShadowView[4] * vec4(p + lie_ * 0.05 + vec3(0.0, 0.08, 0.0), 1.0)).xyz * 0.5 + 0.5;
+    if (all(lessThan(abs(c.xy - 0.5), vec2(0.49))) && c.z < 1.0) { open = 0.0; for (int i = 0; i < 4; i++) open += texture(uShadow, vec4(c.xy + disk(i, 4, jitter * 6.28) * 0.006, 4.0, c.z)) * 0.25; }
+  }
+  if (uWeather.z > 0.0) {
+    float lies = smoothstep(0.3, 0.7, up + (value2(p.xz * 1.3) - 0.5) * 0.3 - (1.0 - min(1.0, uWeather.z * 1.4)) * 0.75) * open;
+    s.color = mix(s.color, vec3(0.86, 0.88, 0.92), lies); s.rough = mix(s.rough, 0.8, lies); s.metal *= 1.0 - lies;
+    s.normal = normalize(mix(s.normal, lie_, lies * 0.6));
+  }
+  float wet = uWeather.x * open * mix(0.5, 1.0, smoothstep(-0.1, 0.4, up)) * smoothstep(-0.3, 0.0, up);
+  if (wet < 0.002) return;
+  float m = value2(p.xz * 0.55) * 0.62 + value2(p.xz * 1.9) * 0.38;
+  float pool = smoothstep(0.58, 0.68, m + 0.2 * (wet - 0.6)) * smoothstep(0.985, 0.997, up) * wet * gPools;
+  s.color *= 1.0 - 0.45 * wet * min(1.0, s.rough * 1.3) * (1.0 - s.metal);
+  s.rough = mix(s.rough, min(s.rough, 0.16), wet * 0.8);
+  // Drops keep a wet surface trembling, and water that stands shows their rings.
+  vec2 r = far < 26.0 && uWeather.y > 0.01 && up > 0.8 ? rings(p.xz, uWeather.w, uWeather.y) * smoothstep(26.0, 10.0, far) : vec2(0.0);
+  s.rough = mix(s.rough, 0.035, pool);
+  s.normal = normalize(mix(s.normal, lie_, max(pool, wet * 0.35)) - vec3(r.x, 0.0, r.y) * (0.05 * wet + 0.13 * pool));
+  s.shade = mix(s.shade, 1.0, pool);
 }
 
 /** Reflections of things on screen, followed through last frame's picture. */
@@ -654,6 +749,7 @@ vec3 shine(Surface s, vec3 p, vec3 v, float softness, float sheen, float thin, f
     float off = distance(uEyeAt, p);
     if (uTier > 0.5 && seen > 0.0 && off < 14.0) seen *= mix(contact(p + n * (0.004 + off * 0.0012), uSunDir, 0.22, jitter), 1.0, smoothstep(7.0, 14.0, off));
   }
+  seen *= cloudShade(p);
   addLight(o, n, v, uSunDir, light * seen, max(a, 0.0055), nv, f0);
   if (softness > 0.0 || thin > 0.0) {
     // Light that comes back out of skin, wax, leaves and snow.
@@ -751,6 +847,8 @@ void main() {
     float wet = smoothstep(0.25, 0.02, vWorld.y - uWaterLevel) * (1.0 - s.metal);
     s.color *= mix(1.0, 0.5, wet); s.rough = mix(s.rough, 0.18, wet * 0.8);
   }
+  if (uKind == 2) s.color *= 1.0 - 0.25 * uWeather.x;
+  else weather(s, vWorld, normalize(gl_FrontFacing ? vNormal : -vNormal), jitter);
   vec3 c = shine(s, vWorld, v, uTouch.x, uTouch.y, uTouch.z, jitter);
   color = vec4(min(airBetween(c, vWorld, uEye, jitter), vec3(6e4)), 1.0);
 }`;
@@ -759,11 +857,13 @@ const LAND_FORWARD = `${HEAD}${PI}${HASH}${SKY}
 #ifndef LAND
 #define LAND 1
 #endif
+#define WEATHER 1
 ${LAND_SURFACE.slice(0, LAND_SURFACE.indexOf('in vec3'))}${LIGHT}${LAND_SURFACE.slice(LAND_SURFACE.indexOf('in vec3'))}
 out vec4 color;
 void main() {
   Surface s = surface();
   float jitter = dither(gl_FragCoord.xy, uFrame);
+  weather(s, vWorld, gFlat, jitter);
   vec3 c = shine(s, vWorld, normalize(uEye - vWorld), 0.0, 0.0, 0.0, jitter);
   color = vec4(min(airBetween(c, vWorld, uEye, jitter), vec3(6e4)), 1.0);
 }`;
@@ -985,6 +1085,8 @@ out vec4 color;
 void main() {
   float jitter = dither(gl_FragCoord.xy, uFrame);
   Surface s = surface(jitter);
+  s.color *= 1.0 - 0.25 * uWeather.x; s.rough = mix(s.rough, 0.35, uWeather.x * 0.7);
+  s.color = mix(s.color, vec3(0.84, 0.87, 0.91), uWeather.z * smoothstep(0.1, 0.7, s.normal.y));
   vec3 c = shine(s, vWorld, normalize(uEye - vWorld), 0.0, 0.12 * uPlantMore.y, uPlantMore.x, jitter);
   color = vec4(min(airBetween(c, vWorld, uEye, jitter), vec3(6e4)), 1.0);
 }`;
@@ -1024,6 +1126,7 @@ uniform mat4 uViewBack;
 uniform vec3 uEye, uSunDir, uSunColor;
 uniform vec4 uAir;
 uniform float uMoon, uTime;
+uniform vec4 uFlash;
 void main() {
   vec4 q = uViewBack * vec4(vUV * 2.0 - 1.0, 0.0, 1.0); // the lens has no far end, so aim through a point nearby
   vec3 d = normalize(q.xyz / q.w - uEye);
@@ -1044,6 +1147,9 @@ void main() {
       c += star * 0.0022 * mix(vec3(1.0, 0.75, 0.55), vec3(0.7, 0.85, 1.2), fract(h * 333.0)) * dome.a * smoothstep(0.0, 0.25, d.y);
     }
   }
+  // Lightning lights the clouds from inside, most of all near where it strikes.
+  float near = d.x * sin(uFlash.w) - d.z * cos(uFlash.w);
+  c += uFlash.rgb * (1.0 - dome.a) * (0.12 + 1.5 * pow(max(0.0, near), 6.0)) * (0.4 + dot(dome.rgb, vec3(0.05)));
   float fog = 1.0 - exp(-uAir.z * 3000.0 * exp(-max(0.0, d.y) * 14.0));
   c = mix(c, textureLod(uDome, domeUV(normalize(vec3(d.x, 0.04, d.z))), 5.0).rgb, fog);
   color = vec4(min(c, vec3(6e4)), 1.0);
@@ -1419,6 +1525,91 @@ void main() {
   c = clamp(c, 0.0, 1.0) + g * (0.35 + 0.65 * (1.0 - c.g));
   color = vec4(c, 1.0);
 }`;
+/** How much sun the clouds let through to each place on the ground, around the camera. */
+const CLOUD_SHADE = `${HEAD}${PI}
+in vec2 vUV;
+out vec4 color;
+uniform vec3 uSunDir;
+uniform vec4 uShadeAt;
+${CLOUDS}
+void main() {
+  vec2 layer = cloudLayer();
+  vec3 p = vec3((vUV.x - 0.5) * uShadeAt.z, 0.0, (vUV.y - 0.5) * uShadeAt.z), d = uSunDir / max(uSunDir.y, 0.08);
+  float sum = 0.0;
+  const int N = 14;
+  for (int i = 0; i < N; i++) sum += cover(p + d * (layer.x + layer.y * (float(i) + 0.5) / float(N)), true);
+  color = vec4(0.0, 0.0, 0.0, 0.16 + 0.84 * exp(-sum / float(N) * layer.y * 0.012));
+}`;
+
+/** Falling rain or snow: a box of drops that travels with the camera and wraps round it. */
+const RAIN_VERTEX = `${HEAD}${HASH}
+uniform mat4 uView;
+uniform vec3 uEye, uFall; // how the drops move, metres a second
+uniform vec4 uRain; // how hard, 1 for snow, seconds, how many drops
+uniform vec2 uScreen;
+uniform sampler2DArrayShadow uShadow;
+uniform mat4 uShadowView[5];
+uniform float uSkyHidden;
+out vec2 vUV; out float vThere;
+vec3 pick(float n) { vec3 q = fract(vec3(n) * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.xxy + q.yzz) * q.zyx); }
+void main() {
+  vec3 box = uRain.y > 0.5 ? vec3(16.0, 12.0, 16.0) : vec3(22.0, 16.0, 22.0);
+  float id = float(gl_InstanceID);
+  vec3 h = pick(id + 1.7), k = pick(id * 1.31 + 401.0);
+  vec3 fall = uFall * (0.75 + 0.5 * k.x);
+  if (uRain.y > 0.5) fall.xz += vec2(sin(uRain.z * (0.7 + k.y) + k.z * 6.3), cos(uRain.z * (0.6 + k.z) + k.y * 6.3)) * 0.35;
+  // Nearer drops are drawn as streaks as long as they travel while the shutter is open.
+  vec3 at = uEye + mod(h * box + uFall * (0.75 + 0.5 * k.x) * uRain.z - uEye + box * 0.5, box) - box * 0.5;
+  if (uRain.y > 0.5) at.xz += vec2(sin(uRain.z * (0.7 + k.y) + k.z * 6.3), cos(uRain.z * (0.6 + k.z) + k.y * 6.3)) * 0.4;
+  vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1);
+  vec3 to = at - uEye; float far = length(to);
+  vec3 along = uRain.y > 0.5 ? vec3(0.0) : uFall * (0.020 + 0.012 * k.z);
+  float pixel = far * 1.3 / uScreen.y; // about one pixel, at this distance
+  float wide = uRain.y > 0.5 ? 0.0035 + 0.0035 * k.y : 0.0011 + 0.0007 * k.y;
+  float drawn = max(wide, pixel * 0.7);
+  vec3 side, top;
+  if (uRain.y > 0.5) { side = normalize(cross(to, vec3(0, 1, 0))) * drawn; top = normalize(cross(side, to)) * drawn; }
+  else { side = normalize(cross(along, to)) * drawn; top = along * 0.5; }
+  vThere = min(1.0, wide / drawn) * smoothstep(0.35, 1.2, far) * smoothstep(box.x * 0.5, box.x * 0.34, max(abs(to.x), abs(to.z))) * step(id, uRain.w * uRain.x);
+  if (uSkyHidden > 0.5) {
+    vec3 c = (uShadowView[4] * vec4(at, 1.0)).xyz * 0.5 + 0.5;
+    if (all(lessThan(abs(c.xy - 0.5), vec2(0.49))) && c.z < 1.0) vThere *= texture(uShadow, vec4(c.xy, 4.0, c.z));
+  }
+  vUV = corner * 2.0 - 1.0;
+  gl_Position = vThere < 0.004 ? vec4(2.0, 2.0, 2.0, 1.0) : uView * vec4(at + side * vUV.x + top * vUV.y, 1.0);
+}`;
+const RAIN = `${HEAD}${PI}${SKY}
+in vec2 vUV; in float vThere;
+out vec4 color;
+uniform vec4 uRain, uFlash;
+uniform sampler2D uDiffuseSky, uDepth;
+uniform vec2 uScreen;
+void main() {
+  if (gl_FragCoord.z > textureLod(uDepth, gl_FragCoord.xy / uScreen, 0.0).r) discard;
+  vec3 sky = textureLod(uDiffuseSky, vec2(0.5, 0.99), 0.0).rgb + uFlash.rgb * 0.6;
+  float a = uRain.y > 0.5 ? smoothstep(1.0, 0.45, length(vUV)) * 0.9 : (1.0 - vUV.x * vUV.x) * (1.0 - vUV.y * vUV.y) * 0.34;
+  a *= vThere;
+  color = vec4(sky * (uRain.y > 0.5 ? 1.0 : 1.25) * a, a);
+}`;
+/** A stroke of lightning: glowing lines through points worked out beforehand. */
+const BOLT_VERTEX = `${HEAD}
+layout(location = 0) in vec4 aFrom; layout(location = 1) in vec4 aTo; // places and how bright
+uniform mat4 uView; uniform vec3 uEye; uniform vec2 uScreen;
+out float vAcross, vBright;
+void main() {
+  vec4 e = gl_VertexID < 2 ? aFrom : aTo;
+  vec3 to = e.xyz - uEye; float far = length(to);
+  vec3 side = normalize(cross(aTo.xyz - aFrom.xyz, to));
+  vAcross = (gl_VertexID & 1) == 0 ? -1.0 : 1.0; vBright = e.w;
+  gl_Position = uView * vec4(e.xyz + side * vAcross * max(far * 5.0 / uScreen.y, 0.4), 1.0);
+}`;
+const BOLT = `${HEAD}
+in float vAcross, vBright; out vec4 color; uniform vec4 uFlash; uniform sampler2D uDepth; uniform vec2 uScreen;
+void main() {
+  if (gl_FragCoord.z > textureLod(uDepth, gl_FragCoord.xy / uScreen, 0.0).r) discard;
+  float x = abs(vAcross);
+  color = vec4(uFlash.rgb * vBright * (exp(-x * x * 40.0) * 14.0 + exp(-x * 5.0) * 0.8), 0.0);
+}`;
 const COPY = `${HEAD}
 in vec2 vUV; out vec4 color; uniform sampler2D uFrom; void main() { color = texture(uFrom, vUV); }`;
 
@@ -1430,6 +1621,6 @@ export const PROGRAMS = {
   surround: [FULL, SURROUND], landPrepass: [LAND_VERTEX, LAND_PREPASS], land: [LAND_VERTEX, LAND_FORWARD],
   plantPrepass: [PLANT_VERTEX, standingPrepass(PLANT_SURFACE)], plant: [PLANT_VERTEX, standingForward(PLANT_SURFACE)], plantShadow: [PLANT_VERTEX, PLANT_SHADOW],
   farPrepass: [FAR_VERTEX, standingPrepass(FAR_SURFACE)], far: [FAR_VERTEX, standingForward(FAR_SURFACE)], farShadow: [FAR_VERTEX, FAR_SHADOW], plantPaint: [PAINT_VERTEX, PAINT],
-  water: [WATER_VERTEX, WATER], puffs: [PUFF_VERTEX, PUFFS],
+  water: [WATER_VERTEX, WATER], puffs: [PUFF_VERTEX, PUFFS], cloudShade: [FULL, CLOUD_SHADE], rain: [RAIN_VERTEX, RAIN], bolt: [BOLT_VERTEX, BOLT],
   smooth: [FULL, SMOOTH], bloomDown: [FULL, BLOOM_DOWN], bloomUp: [FULL, BLOOM_UP], meter: [FULL, METER], focus: [FULL, FOCUS], develop: [FULL, DEVELOP], copy: [FULL, COPY],
 };

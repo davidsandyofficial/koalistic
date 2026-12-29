@@ -14,7 +14,7 @@ export function readScene(program, state, held, before, me = 0) {
   const scene = {
     camera: null, lens: 0.035, aperture: 8, focus: null, exposure: 0,
     sun: { height: 0.75, bearing: 2.4 }, haze: 1.5, clouds: 0.25, fog: null,
-    lamps: [], pieces: [], poses: [], tags: [], smoke: [], fire: [], sparks: [], hear: [], bodies: [], cloths: [], scatter: [], water: null, wind: [0, 0, 0],
+    lamps: [], pieces: [], poses: [], tags: [], smoke: [], fire: [], sparks: [], hear: [], bodies: [], cloths: [], scatter: [], water: null, wind: [0, 0, 0], rain: 0, snow: 0,
     time: state.t / program.rate,
   };
   const { world } = state;
@@ -29,7 +29,7 @@ export function readScene(program, state, held, before, me = 0) {
       scene.bodies.push({ id: o.b, name: `${o.group}[${o.i}]`, shape: o.$shape, material: o.$material, color: o.$color, position: o.$position, facing: o.$facing, centre: world.physics.bodies[o.b].solid.centre, ...(o.$shape.kind === 'landscape' ? { extra: { steep: o.$steep, high: o.$high, snowline: o.$snowline } } : {}) });
     }
     const { env } = world;
-    scene.wind = env.wind;
+    [scene.wind, scene.rain, scene.snow] = [env.wind, env.rain, env.snow];
     if (env.water !== null) scene.water = { level: env.water, waves: env.waves, height: env.waveHeight, time: env.time };
     world.cloth.sheets.forEach((s, i) => scene.cloths.push({ name: s.name, nx: s.nx, ny: s.ny, width: s.width, height: s.height, material: s.material.name, color: s.color, points: world.threads[i].p }));
     drawLinks(world, scene);
@@ -60,6 +60,8 @@ export function readScene(program, state, held, before, me = 0) {
       hear: list('hear', (sound, at, pitch = 1, volume = 1) => ({ sound, at, pitch, volume })),
     }, me);
   }
+  // Rain and snow need clouds to fall from.
+  scene.clouds = Math.max(scene.clouds, Math.min(1, Math.max(scene.rain, scene.snow) * 1.5) * 0.92);
   if (!scene.camera) scene.camera = lookAround(scene);
   return scene;
 }

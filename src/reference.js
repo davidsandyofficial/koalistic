@@ -59,6 +59,7 @@ export const NEW_FUNCTIONS = [
   fn('act', 'stop', ['sound: sound'], 'nothing', 'stops music'),
   fn('act', 'smash', ['b: body', 'at: vec3 m', 'energy: J'], 'nothing', 'hits a thing that has pieces with this much energy; what that is not enough to break is remembered'),
   fn('act', 'blast', ['at: vec3 m', 'energy: J'], 'nothing', 'an explosion: throws things about and breaks what is near. A hand grenade is about 600 kJ'),
+  fn('act', 'lightning', ['at: vec3 m'], 'nothing', 'a flash of lightning that comes down here. The thunder follows as late as the distance says'),
   fn('act', 'clear', ['b: body'], 'nothing', 'takes away the pieces of a broken thing. To mend it, set active to true'),
   // --- shapes
   fn('shape', 'sphere', ['radius: m'], 'shape', 'a ball'),
@@ -167,6 +168,8 @@ export const WORLD_FIELDS = {
   wind: { type: 'vec3 m/s', help: 'moving air' },
   water: { type: 'm', help: 'height of the water; leave out for no water' },
   waves: { type: 'm', help: 'height of the waves, trough to crest' },
+  rain: { type: 'num', help: 'from 0 (dry) to 1 (a downpour). Wets the land and everything under the open sky, makes land and roads slippery, and is seen and heard' },
+  snow: { type: 'num', help: 'the same for snow, which also settles' },
   quiet: { type: 'bool', help: 'true turns off the automatic sounds of things that touch' },
 };
 

@@ -5,7 +5,7 @@
 
 import { layOf, makeMesh } from './mesh.js';
 import { originOf } from './scene.js';
-import { cloudBlock, mainLight, makeSky, puffAt, skyAt, warmth } from './sky.js';
+import { CLOUD_SKY, CLOUD_SUN, cloudAt, cloudLayer, cloudWind, mainLight, makeSky, puffAt, skyAt, stormOf, sunThrough, warmth } from './sky.js';
 import { growPattern } from './textures.js';
 import { waveAt } from './water.js';
 
@@ -491,67 +491,87 @@ export function createTracer(scene, materials, view, { width, height, texture = 
   const land = looks.find((l) => l.land);
   const sky = makeSky({ height: up, haze: scene.haze, ground: water && !land ? [0.03, 0.05, 0.06] : land ? land.base : [0.18, 0.18, 0.17] });
   const main = mainLight(up, bearing, sky.sun);
-  const dim = 1 - (0.8 * max(0, scene.clouds - 0.6)) / 0.4;
+  const storm = stormOf(scene);
+  const dim = sunThrough(scene.clouds, storm);
   const sun = main.color.map((v) => v * dim);
   const toSun = main.direction;
-  const [DW, DH] = [384, 192];
+  const [DW, DH] = [320, 160];
+  const drift = cloudWind(scene.wind).map((v) => v * scene.time);
+  const above = skyAt(sky, bearing, [0, 1, 0], [0, 0, 0]).slice();
+  const aside = skyAt(sky, bearing, unit([toSun[0], 0.3, toSun[2]]), [0, 0, 0]).slice();
+  const below = skyAt(sky, bearing, [0, -1, 0], [0, 0, 0]).slice();
+  const between01 = (a, b, v) => {
+    const t = min(1, max(0, (v - a) / (b - a)));
+    return t * t * (3 - 2 * t);
+  };
+  const phase = (c, g) => (1 - g * g) / (4 * PI * (1 + g * g - 2 * g * c) ** 1.5);
   const dome = paintDome();
 
+  /** Clear sky and clouds in one direction. */
+  function skyWithClouds(v, steps, start, out) {
+    const L = skyAt(sky, bearing, v, [0, 0, 0]);
+    let through = 1;
+    const c3 = [0, 0, 0];
+    const cover = scene.clouds;
+    if (cover > 0.01 && v[1] > 0.012) {
+      const [base, deep] = cloudLayer(storm);
+      const R = 6.36e6;
+      const b = v[1] * R;
+      const t0 = sqrt(b * b + 2 * R * base) - b;
+      const len = (min(sqrt(b * b + 2 * R * (base + deep)) - b, t0 + 16000) - t0) / steps;
+      const c = dot(v, toSun);
+      const thick = 0.028 + 0.022 * storm;
+      let [mean, weight] = [0, 0];
+      for (let k = 0; k < steps && through > 0.01; k++) {
+        const q = t0 + (k + start) * len;
+        const p = [v[0] * q, v[1] * q + ((q * q) / (2 * R)) * (1 - v[1] * v[1]), v[2] * q];
+        const s = cloudAt(p, cover, storm, drift, true);
+        if (s <= 0.002) continue;
+        let [shade, jump, far] = [0, 60, 0];
+        for (let m = 0; m < 4; m++) {
+          far += jump;
+          shade += cloudAt([p[0] + toSun[0] * far, p[1] + toSun[1] * far, p[2] + toSun[2] * far], cover, storm, drift, false) * jump;
+          jump *= 2.4;
+        }
+        shade *= thick;
+        let [lit, i, j, g] = [0, 1, 1, 1];
+        for (let m = 0; m < 4; m++) {
+          lit += i * exp(-shade * j) * (phase(c, 0.82 * g) * 0.72 + phase(c, -0.18 * g) * 0.28);
+          [i, j, g] = [i * 0.62, j * 0.3, g * 0.55];
+        }
+        const h = min(1, max(0, (p[1] - base) / deep));
+        const powder = 1 + (1 - exp(-s * 5) - 1) * 0.55 * min(1, max(0, 0.6 - c * 0.6));
+        const alpha = 1 - exp(-s * len * thick * 0.75);
+        for (let n = 0; n < 3; n++) c3[n] += through * alpha * (sun[n] * lit * CLOUD_SUN * powder + (above[n] * 1.2 + aside[n] * 0.35) * (0.16 + 0.84 * sqrt(h)) * CLOUD_SKY * (1 - 0.45 * storm) + below[n] * (1 - h) * 0.2);
+        mean += through * alpha * q;
+        weight += through * alpha;
+        through *= 1 - alpha;
+      }
+      if (weight > 0) {
+        const far = exp(-mean / weight / 30000);
+        for (let n = 0; n < 3; n++) c3[n] = L[n] * (1 - through) * (1 - far) + c3[n] * far;
+      }
+      // Thin ice clouds, very high up, drawn out by the wind.
+      const q = 9 / (v[1] + 0.06);
+      const [x, z] = [v[0] * q + drift[0] * 0.0004, v[2] * q + drift[1] * 0.0004];
+      const streak = puffAt(x * 0.021 + z * 0.012, 0.3, z * 0.11) * 0.6 + puffAt(x * 0.075, 0.6, z * 0.29 + x * 0.05) * 0.4;
+      const ice = between01(0.5, 0.95, streak + 0.12 * cover) * 0.45 * between01(0.02, 0.2, v[1]) * (1 - storm);
+      for (let n = 0; n < 3; n++) c3[n] += through * ice * (sun[n] * (phase(c, 0.7) + 0.06) * 0.9 + (above[n] * 1.2 + aside[n] * 0.35) * 0.3);
+      through *= 1 - ice * 0.7;
+    }
+    for (let n = 0; n < 3; n++) out[n] = L[n] * through + c3[n];
+    out[3] = through;
+    return out;
+  }
   function paintDome() {
     const out = new Float32Array(DW * DH * 3);
-    const L = [0, 0, 0];
-    const cover = scene.clouds;
-    if (cover > 0.01) cloudBlock();
-    const above = skyAt(sky, bearing, [0, 1, 0], [0, 0, 0]).slice();
-    const aside = skyAt(sky, bearing, unit([toSun[0], 0.3, toSun[2]]), [0, 0, 0]).slice();
-    const thick = (x, y, z, fine) => {
-      const h = (y - 1300) / 1500;
-      if (h < 0 || h > 1) return 0;
-      const [a, c] = [x + 333, z + 185];
-      let n = puffAt(a / 9000, y / 9000, c / 9000) * 0.62 + puffAt(a / 3100 + 0.3, y / 3100 + 0.3, c / 3100 + 0.3) * 0.26;
-      n += fine ? puffAt(a / 900 + 0.7, y / 900 + 0.7, c / 900 + 0.7) * 0.09 + 0.025 : 0.065;
-      const s = (p, q, v) => {
-        const t = min(1, max(0, (v - p) / (q - p)));
-        return t * t * (3 - 2 * t);
-      };
-      const round = s(0, 0.18, h) * s(1, 0.35, h);
-      return min(1, max(0, (n * (0.72 + 0.28 * round) - (0.78 - 0.38 * cover)) * 7)) * round;
-    };
-    const phase = (c, g) => (1 - g * g) / (4 * PI * (1 + g * g - 2 * g * c) ** 1.5);
+    const L = [0, 0, 0, 0];
     for (let j = 0; j < DH; j++) {
       for (let i = 0; i < DW; i++) {
         const a = ((i + 0.5) / DW - 0.5) * 2 * PI;
         const t = ((j + 0.5) / DH) * PI; // from straight up to straight down
-        const v = [sin(t) * sin(a), cos(t), -sin(t) * cos(a)];
-        skyAt(sky, bearing, v, L);
-        let through = 1;
-        const c3 = [0, 0, 0];
-        if (cover > 0.01 && v[1] > 0.015) {
-          const t0 = 1300 / v[1];
-          const len = (min(2800 / v[1], t0 + 14000) - t0) / 20;
-          const c = dot(v, toSun);
-          const ph = phase(c, 0.75) * 0.55 + phase(c, -0.2) * 0.45 + 0.06 * phase(c, 0.96);
-          const start = ((i * 7 + j * 13) % 16) / 16;
-          for (let k = 0; k < 20 && through > 0.02; k++) {
-            const q = t0 + (k + start) * len;
-            const [x, y, z] = [v[0] * q, v[1] * q, v[2] * q];
-            const s = thick(x, y, z, true);
-            if (s <= 0.001) continue;
-            let shade = 0;
-            for (let m = 1; m <= 3; m++) {
-              const w = 95 * m * m * 1.1;
-              shade += thick(x + toSun[0] * w, y + toSun[1] * w, z + toSun[2] * w, false) * (2 * m - 1) * 1.1;
-            }
-            const lit = exp(-shade * 1.9) * 0.75 + exp(-shade * 0.35) * 0.25;
-            const h = min(1, max(0, (y - 1300) / 1500));
-            const alpha = 1 - exp(-s * len * 0.017);
-            for (let n = 0; n < 3; n++) c3[n] += through * alpha * (sun[n] * lit * ph * 1.5 + (above[n] * 1.4 + aside[n] * 0.35) * (0.25 + 0.75 * h) * 0.32);
-            through *= 1 - alpha;
-          }
-          const far = exp(-t0 / 26000);
-          for (let n = 0; n < 3; n++) c3[n] = L[n] * (1 - through) * (1 - far) + c3[n] * far;
-        }
-        for (let n = 0; n < 3; n++) out[(j * DW + i) * 3 + n] = L[n] * through + c3[n];
+        skyWithClouds([sin(t) * sin(a), cos(t), -sin(t) * cos(a)], 18, ((i * 7 + j * 13) % 16) / 16, L);
+        for (let n = 0; n < 3; n++) out[(j * DW + i) * 3 + n] = L[n];
       }
     }
     return out;
@@ -874,9 +894,69 @@ export function createTracer(scene, materials, view, { width, height, texture = 
   const smith = (nv, nl, a2) => 0.5 / max(1e-6, nl * sqrt(nv * nv * (1 - a2) + a2) + nv * sqrt(nl * nl * (1 - a2) + a2));
 
   const LOST = [0.48, 0.105, 0.075]; // what a metre of water takes
-  const airThick = 0.000035 * scene.haze;
+  const airThick = 0.000035 * (scene.haze + 30 * scene.rain + 45 * scene.snow);
   const fogThick = scene.fog === null ? 0 : 3 / max(1, scene.fog);
   const guide = { color: [0, 0, 0], n: [0, 0, 0], z: 0 };
+
+  // The sky right in front of the camera is painted finely, once for every pixel that shows it.
+  let pixel = 0;
+  const finely = scene.clouds > 0.01 ? new Float32Array(width * height * 3).fill(-1) : null;
+  const fine4 = [0, 0, 0, 0];
+  function clearView(v, out) {
+    if (!finely) return void skyLight(v, out);
+    if (finely[pixel * 3] < 0) {
+      const start = random();
+      for (let n = 0; n < 3; n++) finely[pixel * 3 + n] = 0;
+      for (const k of [0, 1, 2]) {
+        skyWithClouds(v, 18, (start + k) / 3, fine4);
+        for (let n = 0; n < 3; n++) finely[pixel * 3 + n] += fine4[n] / 3;
+      }
+    }
+    for (let n = 0; n < 3; n++) out[n] = finely[pixel * 3 + n];
+  }
+
+  /** Wets or whitens what lies under the open sky. The live picture does the same in shaders.js. */
+  function weatherAt(px, py, pz) {
+    if (S.water || S.clear > 0.3) return;
+    const up = S.flat[1];
+    if (up < -0.3) return;
+    from(px + S.flat[0] * 0.02, py + S.flat[1] * 0.02 + 0.02, pz + S.flat[2] * 0.02, [0.02, 0.9996, 0.02]);
+    if (shoot(true, 60)) return;
+    if (scene.snow) {
+      const lie = between01(0.3, 0.7, up + (value2(px * 1.3, pz * 1.3) - 0.5) * 0.3 - (1 - min(1, scene.snow * 1.4)) * 0.75);
+      for (let n = 0; n < 3; n++) S.color[n] += ([0.86, 0.88, 0.92][n] - S.color[n]) * lie;
+      S.rough += (0.8 - S.rough) * lie;
+      if (lie > 0.5) S.metal = false;
+    }
+    if (!scene.rain) return;
+    const wet = min(1, scene.rain * 1.6) * (0.5 + 0.5 * between01(-0.1, 0.4, up));
+    const m = value2(px * 0.55, pz * 0.55) * 0.62 + value2(px * 1.9, pz * 1.9) * 0.38;
+    const pool = between01(0.58, 0.68, m + 0.2 * (wet - 0.6)) * between01(0.985, 0.997, up) * wet;
+    const dark = S.metal ? 1 : 1 - 0.45 * wet * min(1, S.rough * 1.3);
+    for (let n = 0; n < 3; n++) S.color[n] *= dark;
+    S.rough += (min(S.rough, 0.16) - S.rough) * wet * 0.8;
+    S.rough += (0.02 - S.rough) * pool;
+    const k = max(pool, wet * 0.35);
+    S.n = unit(S.n.map((v, i) => v + (S.flat[i] - v) * k));
+  }
+  /** Streaks of rain, or flakes, in front of the picture. */
+  function falling(c, u, w) {
+    const heavy = max(scene.rain, scene.snow);
+    const lean = (scene.wind[0] * right[0] + scene.wind[2] * right[2]) / (scene.rain ? 9 : 2);
+    const pale = skyLight([0, 1, 0], [0, 0, 0]);
+    for (const [far, cols] of [[1.5, 14], [3.5, 32], [8, 70]]) {
+      if (guide.z < far) continue;
+      const x = (u + w * lean) * cols;
+      const i = floor(x);
+      const h = value2(i * 7.31 + 0.5, far);
+      const y = w * cols * (scene.rain ? 0.16 : 1) + h * 57;
+      const j = floor(y);
+      if (value2(i * 3.7 + 9.1, j * 5.3 + far) > heavy * 0.75) continue;
+      const [fx, fy] = [x - i - 0.15 - 0.7 * value2(i + 0.3, j + 0.7), y - j];
+      const a = scene.rain ? max(0, 1 - abs(fx) / 0.045) * fy * (1 - fy) * 4 * 0.3 : max(0, 1 - sqrt(fx * fx + (fy - 0.5) ** 2) / 0.09) * 0.9;
+      if (a > 0) for (let n = 0; n < 3; n++) c[n] += (pale[n] * (scene.rain ? 0.8 : 1.1) - c[n]) * a;
+    }
+  }
 
   function follow(x0, y0, z0, dir, depth) {
     const out = [0, 0, 0];
@@ -922,7 +1002,8 @@ export function createTracer(scene, materials, view, { width, height, texture = 
       }
       if (!found) {
         if (under) return out;
-        skyLight(v, L);
+        if (bounce === 0 && v[1] > 0) clearView(v, L);
+        else skyLight(v, L);
         if (sharp && dot(v, toSun) > 0.9999892 && !main.moon) for (let n = 0; n < 3; n++) L[n] += sun[n] * (bounce === 0 ? 900 : 60);
         out[0] += tr * L[0];
         out[1] += tg * L[1];
@@ -947,6 +1028,7 @@ export function createTracer(scene, materials, view, { width, height, texture = 
         continue;
       }
       surfaceAt(px, py, pz);
+      if (scene.rain || scene.snow) weatherAt(px, py, pz);
       let { n, flat } = S;
       const inside = dot(flat, v) > 0;
       if (inside) {
@@ -1161,7 +1243,9 @@ export function createTracer(scene, materials, view, { width, height, texture = 
             const [lx, ly] = [r * cos(t), r * sin(t)];
             const start = [0, 1, 2].map((i) => eye[i] + right[i] * lx + top[i] * ly);
             const v = unit([0, 1, 2].map((i) => eye[i] + dir[i] * sharpAt - start[i]));
+            pixel = py * width + px;
             const c = follow(start[0], start[1], start[2], v, 7);
+            if (scene.rain || scene.snow) falling(c, u * aspect, w);
             // One lucky path must not leave a white dot.
             const peak = max(c[0], c[1], c[2]);
             const cap = 40 + 8 * max(guide.color[0], guide.color[1], guide.color[2]) * (sun[1] + 5);

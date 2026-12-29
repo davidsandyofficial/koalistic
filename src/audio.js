@@ -2,7 +2,7 @@
 // engines, music, and where each one is in the world.
 
 import { muffle, roomAround } from './hearing.js';
-import { boom, crash, echo, playDrum, playNote, readMusic, renderSound, scrape, strike } from './synth.js';
+import { boom, crash, echo, playDrum, playNote, rainfall, readMusic, renderSound, scrape, strike, thunder } from './synth.js';
 
 const SOUND_SPEED = 343; // m/s
 const VOICES = 28;
@@ -295,6 +295,16 @@ export function createAudio(program, find, loadFile) {
           const [size, count] = [Math.min(1.2, Math.round(e.size * 12) / 12 || 0.05), Math.min(48, 4 * Math.ceil(e.count / 4))];
           const loud = Math.min(2.4, 0.35 + 0.22 * Math.log10(1 + e.energy) * Math.sqrt(size + 0.2));
           once(buffer(`crash/${m.name}/${size}/${count}`, () => crash(m, size, count, { rate: ctx.sampleRate })), { at: e.at, volume: loud, pitch: 0.92 + Math.random() * 0.16 });
+        } else if (e.do === 'lightning') {
+          const far = Math.hypot(...e.at.map((v, i) => v - ears.at[i]));
+          const step = [60, 200, 500, 1200, 2500, 5000].reduce((a, b) => (Math.abs(b - far) < Math.abs(a - far) ? b : a));
+          const src = ctx.createBufferSource();
+          src.buffer = buffer(`thunder/${step}`, () => thunder(step, { rate: ctx.sampleRate }));
+          src.playbackRate.value = 0.92 + Math.random() * 0.16;
+          const g = ctx.createGain();
+          g.gain.value = Math.min(1.8, 420 / (180 + far) + 0.18);
+          src.connect(g).connect(out);
+          src.start(ctx.currentTime + Math.min(25, far / SOUND_SPEED));
         } else if (e.do === 'blast') {
           const step = 10 ** (Math.round(Math.log10(Math.max(10, e.energy)) * 2) / 2);
           once(buffer(`boom/${step}`, () => boom(step, { rate: ctx.sampleRate })), { at: e.at, volume: Math.min(3, 0.9 + 0.35 * Math.log10(step / 1000)), pitch: 0.95 + Math.random() * 0.1 });
@@ -335,6 +345,11 @@ export function createAudio(program, find, loadFile) {
         if (b) keepGoing(`hear/${h.sound}/${i}`, b, { at: h.at, volume: Math.max(0, h.volume), pitch: h.pitch });
       });
       scene.fire.forEach((f, i) => keepGoing(`fire/${i}`, buffer('scrape/fire', () => scrape(find('gravel'), { rate: ctx.sampleRate })), { at: f.at, volume: 0.22 * Math.min(2, f.size), pitch: 0.5, cut: 1400 }));
+      if (scene.rain > 0.02) {
+        // Under a roof, the rain is outside.
+        const roof = world ? world.physics.ray(world.bodies, eye, [0, 1, 0], 60).body >= 0 : false;
+        keepGoing('rain', buffer('rain', () => rainfall(1, { rate: ctx.sampleRate })), { volume: (0.1 + 0.42 * scene.rain) * (roof ? 0.45 : 1), pitch: 0.85 + 0.2 * scene.rain, cut: roof ? 1500 : 14000 });
+      }
       const blow = Math.hypot(...scene.wind);
       if (blow > 1) keepGoing('wind', buffer('scrape/wind', () => scrape(find('snow'), { rate: ctx.sampleRate })), { volume: Math.min(0.25, blow * 0.012), pitch: 0.25 + blow * 0.012, cut: 260 + blow * 40 });
       if (scene.water && scene.water.height > 0.05) keepGoing('sea', buffer('scrape/sea', () => scrape(find('sand'), { rate: ctx.sampleRate })), { volume: Math.min(0.2, 0.06 + scene.water.height * 0.1) * (0.7 + 0.3 * Math.sin(scene.time * 0.7)), pitch: 0.4, cut: 900 });

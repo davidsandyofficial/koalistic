@@ -504,6 +504,9 @@ export function createPhysics(defs, links = [], models = new Map()) {
     }
   }
 
+  let weathered = 1; // how much grip the weather leaves
+  const slippery = (env) => (1 - 0.35 * env.rain) * (1 - 0.65 * env.snow);
+
   /** The hits that are about to land on things that can break. */
   function blowsIn(live, reach) {
     const blows = [];
@@ -531,6 +534,7 @@ export function createPhysics(defs, links = [], models = new Map()) {
     const touches = new Map();
     const memory = new Map();
     const woken = new Set();
+    weathered = slippery(env);
     state.knocks = [];
     state.rubs = [];
 
@@ -558,6 +562,7 @@ export function createPhysics(defs, links = [], models = new Map()) {
       if (ghost) return;
       const land = B.land?.route ? onRoad(B.land, points[0]?.x ?? 0, points[0]?.z ?? 0) : 0;
       const mix = meet(bodies[a].material, land ? ROAD[land] : bodies[b].material);
+      if (B.land) mix.friction *= weathered; // only land is sure to lie in the open
       const key = A.id * parts.length + B.id;
       const old = state.memory.get(key);
       const live = { a, b, pair, key, friction: mix.friction, bounce: mix.bounce, roll: mix.roll * min(A.r || A.turns || Infinity, B.r || B.turns || Infinity, bodies[a].solid.radius, bodies[b].solid.radius), old, points: [], spin: [0, 0, 0], stiff: im[a] === 0 || im[b] === 0 };
@@ -1347,7 +1352,7 @@ export function createPhysics(defs, links = [], models = new Map()) {
     const under = hit.body < 0 ? null : bodies[hit.body];
     const shape = under?.solid.parts[0].land;
     const road = shape?.route ? onRoad(shape, px[a * 3] + j.at[0], px[a * 3 + 2] + j.at[2]) : 0;
-    j.grip = sqrt(1.1 * (road ? ROAD[road].friction : under ? under.material.friction : 0.8)) * 1.05;
+    j.grip = sqrt(1.1 * (road ? ROAD[road].friction : under ? under.material.friction : 0.8)) * 1.05 * (shape ? weathered : 1);
   }
   const sinSmall = (x) => {
     const t = min(1.2, max(-1.2, x));
@@ -1559,9 +1564,9 @@ export function createPhysics(defs, links = [], models = new Map()) {
 }
 
 /** The surroundings for one tick, worked out from what the game's world block says. */
-export function surroundings({ gravity = 9.81, air = 1.2, wind = [0, 0, 0], water = null, waves = 0 } = {}, time = 0) {
+export function surroundings({ gravity = 9.81, air = 1.2, wind = [0, 0, 0], water = null, waves = 0, rain = 0, snow = 0 } = {}, time = 0) {
   const g = Array.isArray(gravity) ? gravity : [0, -gravity, 0];
-  return { gravity: g, air, wind, water, waveHeight: waves, waves: water === null ? [] : wavesFor(waves, -g[1]), time };
+  return { gravity: g, air, wind, water, waveHeight: waves, waves: water === null ? [] : wavesFor(waves, -g[1]), time, rain: min(1, max(0, rain)), snow: min(1, max(0, snow)) };
 }
 const known = new Map();
 function wavesFor(height, g) {
